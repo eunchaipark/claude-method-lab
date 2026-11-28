@@ -5,14 +5,13 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-KINDS = ("build", "cleanup", "docs", "design", "other")
-_PREFIX = re.compile(r"^\s*\[([^\]]+)\]")
+from .kinds import Kind, classify, load_kinds
+
 _SEP_REC, _SEP_FLD = "\x1e", "\x1f"
 
 
@@ -28,24 +27,12 @@ class Commit:
     deleted: int
 
 
-def kind_of(subject: str) -> str:
-    """제목 앞 [..] 접두어로 종류를 정한다: [T25] 만들기, [총괄] 정리, [문서]·[기록] 문서, [설계] 설계."""
-    m = _PREFIX.match(subject)
-    if not m:
-        return "other"
-    tag = m.group(1).strip()
-    if re.match(r"^T\d", tag):
-        return "build"
-    if tag.startswith("총괄"):
-        return "cleanup"
-    if tag.startswith(("문서", "기록")):
-        return "docs"
-    if tag.startswith("설계"):
-        return "design"
-    return "other"
+def kind_of(subject: str, kinds: list[Kind] | None = None) -> str:
+    """제목 앞부분으로 종류를 정한다. 규칙은 kinds.py (기본 + ~/.ccusage-lens/kinds.json)."""
+    return classify(subject, kinds if kinds is not None else load_kinds())
 
 
-def read_commits(repo: Path) -> list[Commit]:
+def read_commits(repo: Path, kinds: list[Kind] | None = None) -> list[Commit]:
     cmd = [
         "git", "-C", str(repo), "-c", "i18n.logOutputEncoding=UTF-8",
         "log", "--all", "--numstat", "--no-renames",
@@ -57,10 +44,11 @@ def read_commits(repo: Path) -> list[Commit]:
         raise GitError("git not found") from e
     if proc.returncode != 0:
         raise GitError(f"git log failed in {repo}")
-    return parse_log(proc.stdout.decode("utf-8", errors="replace"))
+    return parse_log(proc.stdout.decode("utf-8", errors="replace"), kinds)
 
 
-def parse_log(text: str) -> list[Commit]:
+def parse_log(text: str, kinds: list[Kind] | None = None) -> list[Commit]:
+    kinds = kinds if kinds is not None else load_kinds()
     commits = []
     for chunk in text.split(_SEP_REC):
         if not chunk.strip():
@@ -77,5 +65,5 @@ def parse_log(text: str) -> list[Commit]:
             if len(parts) == 3:  # 바이너리는 "-"라 0으로
                 added += int(parts[0]) if parts[0].isdigit() else 0
                 deleted += int(parts[1]) if parts[1].isdigit() else 0
-        commits.append(Commit(when=when, kind=kind_of(subject), added=added, deleted=deleted))
+        commits.append(Commit(when=when, kind=classify(subject, kinds), added=added, deleted=deleted))
     return commits

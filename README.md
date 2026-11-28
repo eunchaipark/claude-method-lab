@@ -38,6 +38,7 @@ uv run pytest                                # 시험
 | `ccusage-lens report` | 그래프가 든 HTML 한 파일. 기본 위치 `~/ccusage-lens-report.html`, `--out`으로 바꿈. `--no-commits`면 결과 칸을 뺌 |
 | `ccusage-lens commits --by day\|session` | 토큰 옆에 커밋 수·종류·더한/뺀 줄, 만들기 커밋 1개당 토큰 |
 | `ccusage-lens version add 이름 --since … --until … --note "…"` | 방법론 버전을 적어 둔다(저장소 밖 `~/.ccusage-lens/versions.json`). `version list`·`version remove` |
+| `ccusage-lens kind add 이름 --match '정규식' --label 보고서이름` | 커밋 종류를 더하거나 기본 종류의 규칙을 바꾼다(저장소 밖 `~/.ccusage-lens/kinds.json`). 표·보고서·버전 비교가 종류 수만큼 칸을 늘린다. `kind list`·`kind remove` |
 | `ccusage-lens compare` | 적어 둔 버전을 나란히: 토큰·하루 평균·하위 에이전트 몫·커밋 종류·만들기 커밋 1개당 토큰. `report`에도 '방법론 버전 비교' 칸이 들어간다 |
 | `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |
 
@@ -46,7 +47,7 @@ uv run pytest                                # 시험
 ## 어떻게 세나
 - **같은 응답은 한 번**: 기록에는 한 응답이 여러 줄로 적힌다. 같은 `message.id`는 처음 본 줄만 센다. 깨진 줄은 건너뛰고 몇 줄인지 적는다.
 - **하위 에이전트 이름**: 하위 에이전트 기록(`subagents/agent-*.jsonl`)을 부모 대화의 Task/Agent 호출과 이어 `subagent_type`을 찾는다. 못 찾으면 `meta.json`의 `agentType`, 그래도 없으면 `subagent(unknown)`. 하위 에이전트가 아니면 `main`.
-- **커밋 종류**: 제목 앞 `[..]` 접두어로만 나눈다 — 만들기 `[T..]`, 정리 `[총괄]`, 문서 `[문서]`·`[기록]`, 설계 `[설계]`, 그 밖.
+- **커밋 종류**: 제목 앞부분을 규칙(정규식)에 위에서부터 맞춰 처음 맞는 종류로 나눈다. 기본은 만들기 `[T..]`·`[만들기]`·`[구현]`, 정리 `[총괄]`·`[정리]`, 문서 `[문서]`·`[기록]`, 설계 `[설계]`, 나머지는 그 밖. 일하는 방식이 바뀌어 역할이 늘면 `kind add review --match '\[검토' --label 검토`처럼 더한다. '만들기 커밋 1개당 토큰'은 `build` 종류로 센다.
 - **커밋을 세션에 붙이기(어림)**: 커밋 바로 앞 60분 안에 응답이 있던 세션이 만든 것으로 본다. 없으면 `(no session)`. 세션 둘이 겹쳐 일하면 틀릴 수 있다.
 
 ## 개인정보
@@ -56,7 +57,7 @@ uv run pytest                                # 시험
 
 ## 한계
 - 토큰 수만 센다. 모델별 값이 달라 비용(달러)은 내지 않는다.
-- 커밋 종류는 제목 접두어 규칙에 기대므로, 다른 규칙을 쓰는 저장소에서는 대부분 '그 밖'이 된다.
+- 커밋 종류는 제목 앞부분 규칙에 기대므로, 규칙에 맞지 않는 제목은 '그 밖'이 된다(`kind add`로 규칙을 더해 맞춘다).
 - 큰 삭제 커밋(예: 초기화)이 있으면 '바뀐 줄 1천 줄당 토큰'이 낮게 나온다.
 - 기록 형식은 Claude Code 내부 형식이라 바뀌면 다시 맞춰야 한다.
 

@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 
-from .gitlog import KINDS, Commit
-from .outcome import join
+from .gitlog import Commit
+from .kinds import lens_home
+from .outcome import join, kind_keys
 from .reader import MAIN_AGENT, ScanResult, group, totals
 
 
@@ -34,8 +34,7 @@ class Version:
 
 
 def store_path() -> Path:
-    base = os.environ.get("CCUSAGE_LENS_HOME")
-    return (Path(base) if base else Path.home() / ".ccusage-lens") / "versions.json"
+    return lens_home() / "versions.json"
 
 
 def load_versions() -> list[Version]:
@@ -81,7 +80,7 @@ def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> d
     }
     if commits is not None:
         _, c = join(result.records, commits, "day", v.since_date(), v.until_date())
-        row["commits"] = {k: c[k] for k in ("commits", *KINDS, "lines_added", "lines_deleted")}
+        row["commits"] = {k: c[k] for k in ("commits", *kind_keys(c), "lines_added", "lines_deleted")}
         row["tokens_per_build_commit"] = c["tokens_per_build_commit"]
     return row
 

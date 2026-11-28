@@ -9,7 +9,8 @@ from datetime import date, datetime
 from html import escape
 
 from .gitlog import Commit
-from .outcome import join
+from .kinds import BUILD, OTHER, load_kinds
+from .outcome import join, kind_keys
 from .reader import MAIN_AGENT, ScanResult, group, totals
 
 # 쌓는 순서 = 범례 순서. 가장 큰 캐시 읽기를 바닥(왼쪽)에 둔다.
@@ -19,14 +20,23 @@ SERIES = (
     ("output_tokens", "Output", "--s3"),
     ("input_tokens", "Input", "--s4"),
 )
-# 커밋 종류(제목 접두어). 토큰과 다른 색 칸(5~8번)과 회색 "그 밖".
-KIND_SERIES = (
-    ("build", "Build [T..]", "--k1"),
-    ("cleanup", "Cleanup [총괄]", "--k2"),
-    ("docs", "Docs [문서]·[기록]", "--k3"),
-    ("design", "Design [설계]", "--k4"),
-    ("other", "Other", "--k5"),
-)
+# 커밋 종류 색: 종류가 늘면 차례로 돌려 쓴다. "그 밖"은 늘 회색.
+KIND_COLORS = ("--k1", "--k2", "--k3", "--k4", "--k6", "--k7", "--k8")
+
+
+def kind_series(names: list[str]) -> list[tuple[str, str, str]]:
+    """종류 이름 → (칸 이름, 보고서 이름, 색). 이름표는 kinds 규칙에서."""
+    labels = {k.name: k.label for k in load_kinds()}
+    out, i = [], 0
+    for n in names:
+        if n == OTHER:
+            out.append((n, labels.get(n, n), "--k5"))
+        else:
+            out.append((n, labels.get(n, n), KIND_COLORS[i % len(KIND_COLORS)]))
+            i += 1
+    return out
+
+
 MAX_AGENT_ROWS = 12
 
 CSS = """
@@ -36,6 +46,7 @@ CSS = """
   --grid: #e1e0d9; --ring: rgba(11,11,11,0.10); --track: #f0efec;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
   --k1: #e87ba4; --k2: #008300; --k3: #6250d6; --k4: #e34948; --k5: #898781;
+  --k6: #0f8b8d; --k7: #9a6700; --k8: #b5468b;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -44,6 +55,7 @@ CSS = """
     --grid: #2c2c2a; --ring: rgba(255,255,255,0.10); --track: #2c2c2a;
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
     --k1: #d55181; --k2: #0ca30c; --k3: #9085e9; --k4: #e66767; --k5: #898781;
+  --k6: #2aa9ab; --k7: #d29b2a; --k8: #d36fae;
   }
 }
 :root[data-theme="dark"] {
@@ -52,6 +64,7 @@ CSS = """
   --grid: #2c2c2a; --ring: rgba(255,255,255,0.10); --track: #2c2c2a;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --k1: #d55181; --k2: #0ca30c; --k3: #9085e9; --k4: #e66767; --k5: #898781;
+  --k6: #2aa9ab; --k7: #d29b2a; --k8: #d36fae;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink);
@@ -198,6 +211,7 @@ def _table(rows: list[dict], first: str) -> str:
 def _results(result: ScanResult, commits: list[Commit], days: list[dict], since, until) -> str:
     """결과 칸: 날짜별 토큰 막대와 커밋 막대를 나란히(축은 따로), 종류별 표."""
     rows, total = join(result.records, commits, "day", since, until)
+    series = kind_series(kind_keys(total))
     tok_by_day = {d["key"]: d for d in days}
     tok_scale = max((d["total"] for d in days), default=0)
     com_scale = max((r["commits"] for r in rows), default=0)
@@ -211,7 +225,7 @@ def _results(result: ScanResult, commits: list[Commit], days: list[dict], since,
             '<div class="pair">'
             f'<div><div class="cap">tokens</div>{_bar(d, tok_scale, f"rt{i}")}</div>'
             f'<div><div class="cap">commits</div>'
-            f'{_bar(r, com_scale, f"rc{i}", KIND_SERIES, "commits", "commits")}</div>'
+            f'{_bar(r, com_scale, f"rc{i}", series, "commits", "commits")}</div>'
             "</div></div>"
         )
     lines = total["lines_added"] + total["lines_deleted"]
@@ -219,11 +233,11 @@ def _results(result: ScanResult, commits: list[Commit], days: list[dict], since,
     per_lines = total["tokens_per_1k_lines"]
     kinds = "".join(
         f"<tr><td>{label}</td><td>{total[k]:,}</td><td>{pct(total[k], total['commits'])}</td></tr>"
-        for k, label, _ in KIND_SERIES
+        for k, label, _ in series
     )
     day_rows = "".join(
         f"<tr><td>{escape(r['key'])}</td><td>{r['tokens']:,}</td><td>{r['commits']}</td>"
-        f"<td>{r['build']}</td><td class=\"hide-narrow\">{r['lines_added']:,}</td>"
+        f"<td>{r.get(BUILD, 0)}</td><td class=\"hide-narrow\">{r['lines_added']:,}</td>"
         f"<td class=\"hide-narrow\">{r['lines_deleted']:,}</td>"
         f"<td>{compact(r['tokens_per_build_commit']) if r['tokens_per_build_commit'] else '-'}</td></tr>"
         for r in rows
@@ -234,14 +248,14 @@ def _results(result: ScanResult, commits: list[Commit], days: list[dict], since,
 Tokens and commits have separate scales.</p>
 <div class="tiles">
 <div class="tile"><div class="label">Commits</div><div class="value">{total["commits"]:,}</div>
-<div class="note">{total["build"]} build · +{total["lines_added"]:,} / −{total["lines_deleted"]:,} lines</div></div>
+<div class="note">{total.get(BUILD, 0)} {escape(dict((k, l) for k, l, _ in series).get(BUILD, BUILD))} · +{total["lines_added"]:,} / −{total["lines_deleted"]:,} lines</div></div>
 <div class="tile"><div class="label">Tokens per build commit</div>
 <div class="value">{compact(per_build) if per_build else "-"}</div><div class="note">build = subject starts with [T..]</div></div>
 <div class="tile"><div class="label">Tokens per 1k changed lines</div>
 <div class="value">{compact(per_lines) if per_lines else "-"}</div>
 <div class="note">{lines:,} lines added + deleted (big deletions lower this)</div></div>
 </div>
-{_legend()}{_legend(KIND_SERIES)}<div class="rows">{"".join(out)}</div></section>
+{_legend()}{_legend(series)}<div class="rows">{"".join(out)}</div></section>
 <section class="card"><h2>Table — commits by kind</h2><div class="table-wrap"><table>
 <thead><tr><th>kind</th><th>commits</th><th>%</th></tr></thead><tbody>{kinds}</tbody>
 <tfoot><tr><td>TOTAL</td><td>{total["commits"]:,}</td><td>100.0%</td></tr></tfoot></table></div></section>
@@ -261,6 +275,12 @@ def _versions(rows: list[dict]) -> str:
             totals_by_agent[k] = totals_by_agent.get(k, 0) + v
     named = sorted(totals_by_agent, key=lambda k: (k != MAIN_AGENT, -totals_by_agent[k]))[: len(AGENT_COLORS) - 1]
     series = [(f"a:{k}", k, AGENT_COLORS[i]) for i, k in enumerate(named)] + [("a:(other)", "그 밖", "--k5")]
+    knames: list[str] = []
+    for r in rows:
+        for k in kind_keys(r["commits"] or {}):
+            if k not in knames:
+                knames.append(k)
+    kseries = kind_series([k for k in knames if k != OTHER] + [OTHER])
     out, table = [], []
     for i, r in enumerate(rows):
         bar_row = {"key": r["name"], "total": r["tokens"]}
@@ -272,8 +292,8 @@ def _versions(rows: list[dict]) -> str:
         c = r["commits"]
         kinds = ""
         if c and c["commits"]:
-            krow = {"key": r["name"], **c}
-            kinds = f'<div><div class="cap">커밋 종류 ({c["commits"]}개)</div>{_bar(krow, c["commits"], f"vk{i}", KIND_SERIES, "commits", "commits")}</div>'
+            krow = {"key": r["name"], **{k: 0 for k, _, _ in kseries}, **c}
+            kinds = f'<div><div class="cap">커밋 종류 ({c["commits"]}개)</div>{_bar(krow, c["commits"], f"vk{i}", kseries, "commits", "commits")}</div>'
         period = f'{r["since"] or r["first_day"] or "…"} ~ {r["until"] or r["last_day"] or "…"}'
         per_build = r.get("tokens_per_build_commit")
         out.append(
@@ -290,13 +310,13 @@ def _versions(rows: list[dict]) -> str:
             f"<td class=\"hide-narrow\">{compact(r['tokens_per_day'] or 0)}</td>"
             f"<td>{pct(r['subagent_tokens'], r['tokens'])}</td>"
             f"<td>{c['commits'] if c else '-'}</td>"
-            f"<td class=\"hide-narrow\">{pct(c['build'], c['commits']) if c else '-'}</td>"
+            f"<td class=\"hide-narrow\">{pct(c.get(BUILD, 0), c['commits']) if c else '-'}</td>"
             f"<td>{compact(per_build) if per_build else '-'}</td></tr>"
         )
     return f"""
 <section class="card" id="versions"><h2>방법론 버전 비교</h2>
 <p class="sub">버전마다 토큰이 어느 에이전트로 갔고, 그동안 어떤 커밋이 나왔나. 막대는 버전마다 100%.</p>
-{_legend(series)}{_legend(KIND_SERIES)}<div class="rows">{"".join(out)}</div>
+{_legend(series)}{_legend(kseries)}<div class="rows">{"".join(out)}</div>
 <div class="table-wrap"><table><thead><tr><th>버전</th><th>일한 날</th><th>토큰</th>
 <th class="hide-narrow">하루 평균</th><th>하위 에이전트</th><th>커밋</th><th class="hide-narrow">만들기</th>
 <th>만들기 1개당 토큰</th></tr></thead><tbody>{"".join(table)}</tbody></table></div></section>"""

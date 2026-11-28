@@ -62,6 +62,7 @@ def test_kind_of():
     assert kind_of("[문서] x") == kind_of("[기록] x") == "docs"
     assert kind_of("[설계] x") == "design"
     assert kind_of("[Tx] x") == kind_of("plain") == kind_of("1단계: x") == "other"
+    assert kind_of("[만들기] x") == "build" and kind_of("[정리] x") == "cleanup"
 
 
 def test_parse_log_binary_and_garbage():
@@ -150,7 +151,7 @@ def test_report_results_section(repo, tmp_path):
     assert main(["report", "--root", str(FIX), "--repo", str(repo), "--out", str(out)]) == 0
     html = out.read_text(encoding="utf-8")
     assert "Results — git commits" in html
-    assert "<td>Build [T..]</td><td>2</td>" in html
+    assert "<td>만들기</td><td>2</td>" in html
     assert "SECRET" not in html and "board" not in html and "a.txt" not in html
 
 

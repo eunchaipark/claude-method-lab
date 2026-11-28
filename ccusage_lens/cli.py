@@ -186,13 +186,15 @@ def _fmt(v: int | None) -> str:
 
 
 def commits_table(rows: list[dict], total: dict, by: str) -> str:
-    from .gitlog import KINDS
+    from .kinds import load_kinds
+    from .outcome import kind_keys
 
-    head = [by, "tokens", "commits", *KINDS, "+lines", "-lines", "tok/build", "tok/1k lines"]
+    names = kind_keys(total)
+    head = [by, "tokens", "commits", *names, "+lines", "-lines", "tok/build", "tok/1k lines"]
 
     def line(key: str, r: dict) -> list[str]:
         return [
-            key, _fmt(r["tokens"]), str(r["commits"]), *(str(r[k]) for k in KINDS),
+            key, _fmt(r["tokens"]), str(r["commits"]), *(str(r.get(k, 0)) for k in names),
             f"{r['lines_added']:,}", f"{r['lines_deleted']:,}",
             _fmt(r["tokens_per_build_commit"]), _fmt(r["tokens_per_1k_lines"]),
         ]
@@ -205,8 +207,9 @@ def commits_table(rows: list[dict], total: dict, by: str) -> str:
         return "  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths)))
 
     sep = "  ".join("-" * w for w in widths)
+    rules = ", ".join(f"{k.name} = {k.label} /{k.match}/" for k in load_kinds() if k.match)
     note = (
-        "\nkinds by subject prefix: build [T..], cleanup [총괄], docs [문서]/[기록], design [설계]."
+        f"\nkinds by subject start (ccusage-lens kind list): {rules}, else other."
         "\ntok/build = tokens per build commit; tok/1k lines = tokens per 1,000 changed lines (added+deleted)."
     )
     if by == "session":
@@ -323,7 +326,14 @@ def version_rows(args: argparse.Namespace) -> list[dict] | None:
 
 
 def compare_table(rows: list[dict]) -> str:
-    head = ["version", "days", "tokens", "tok/day", "subagent%", "commits", "build%", "cleanup%", "tok/build"]
+    from .outcome import kind_keys
+
+    # 어느 버전에서든 한 번이라도 나온 종류만 칸으로 (종류가 늘어도 표가 따라 늘어난다)
+    names: list[str] = []
+    for r in rows:
+        c = r["commits"] or {}
+        names += [k for k in kind_keys(c) if k not in ("lines_added", "lines_deleted") and c[k] and k not in names]
+    head = ["version", "days", "tokens", "tok/day", "subagent%", "commits", *(f"{k}%" for k in names), "tok/build"]
 
     def share(part, whole) -> str:
         return f"{100 * part / whole:.0f}%" if whole else "-"
@@ -333,9 +343,9 @@ def compare_table(rows: list[dict]) -> str:
         c = r["commits"] or {}
         body.append([
             r["name"], str(r["active_days"]), _fmt(r["tokens"]), _fmt(r["tokens_per_day"]),
-            share(r["subagent_tokens"], r["tokens"]),
-            str(c.get("commits", "-")), share(c.get("build", 0), c.get("commits", 0)),
-            share(c.get("cleanup", 0), c.get("commits", 0)), _fmt(r.get("tokens_per_build_commit")),
+            share(r["subagent_tokens"], r["tokens"]), str(c.get("commits", "-")),
+            *(share(c.get(k, 0), c.get("commits", 0)) for k in names),
+            _fmt(r.get("tokens_per_build_commit")),
         ])
     widths = [max(_w(x[i]) for x in [head, *body]) for i in range(len(head))]
 
@@ -376,8 +386,61 @@ def compare_main(argv: list[str]) -> int:
     return 0
 
 
+def kind_main(argv: list[str]) -> int:
+    import re
+
+    from .kinds import BUILD, DEFAULT_KINDS, OTHER, Kind, kinds_path, load_kinds, load_user_kinds, save_user_kinds
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens kind",
+        description="커밋 종류 규칙: 제목 앞부분을 정규식으로 맞춰 나눈다. 기본 종류에 더하거나 바꾼다. "
+        "저장 위치: ~/.ccusage-lens/kinds.json",
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", help="지금 쓰는 종류와 규칙 (위에서부터 먼저 맞는 것)")
+    a = sub.add_parser("add", help="종류 더하기 (기본 종류와 같은 이름이면 그 규칙을 바꿈)")
+    a.add_argument("name", help="영문 이름, 예: review")
+    a.add_argument("--match", required=True, help=r"제목 앞에서부터 맞출 정규식, 예: '\[(검토|리뷰)'")
+    a.add_argument("--label", help="보고서에 쓸 이름, 예: 검토")
+    r = sub.add_parser("remove", help="더한 종류 지우기 (기본 종류를 바꾼 것이면 기본으로 돌아감)")
+    r.add_argument("name")
+    args = p.parse_args(argv)
+
+    user = load_user_kinds()
+    if args.cmd == "add":
+        if args.name == OTHER:
+            print("'other' is the leftover kind; it has no rule", file=sys.stderr)
+            return 2
+        try:
+            re.compile(args.match)
+        except re.error as e:
+            print(f"bad --match: {e}", file=sys.stderr)
+            return 2
+        new = Kind(args.name, args.label or args.name, args.match)
+        print(f"saved {args.name} -> {save_user_kinds([k for k in user if k.name != args.name] + [new])}")
+    elif args.cmd == "remove":
+        left = [k for k in user if k.name != args.name]
+        if len(left) == len(user):
+            default = args.name in {k.name for k in DEFAULT_KINDS}
+            why = "a built-in kind (change it with 'kind add')" if default else "no such kind"
+            print(f"{args.name}: {why}", file=sys.stderr)
+            return 2
+        save_user_kinds(left)
+        print(f"removed {args.name}")
+    else:
+        mine = {k.name for k in user}
+        for k in load_kinds():
+            tag = "user" if k.name in mine else "built-in"
+            extra = "  (tok/build uses this)" if k.name == BUILD else ""
+            print(f"{k.name}\t{k.label}\t{k.match or '(the rest)'}\t{tag}{extra}")
+        print(f"\nrules file: {kinds_path()}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["kind"]:
+        return kind_main(argv[1:])
     if argv[:1] == ["report"]:
         return report_main(argv[1:])
     if argv[:1] == ["commits"]:
