@@ -29,7 +29,7 @@ def test_demo_since_until_filters(capsys):
 def test_demo_commits(capsys):
     assert main(["commits", "--demo", "--json"]) == 0
     total = json.loads(capsys.readouterr().out)["total"]
-    assert total["commits"] == 53 and total["build"] == 24
+    assert total["commits"] == 55 and total["build"] == 25
 
 
 def test_demo_report(tmp_path):

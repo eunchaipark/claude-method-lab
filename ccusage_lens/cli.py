@@ -119,6 +119,7 @@ def parse_report_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--repo", type=Path, default=None,
                    help="git folder for the results section (default: guessed from the records)")
     p.add_argument("--no-commits", action="store_true", help="leave out the git results section")
+    p.add_argument("--no-versions", action="store_true", help="leave out the method-version comparison")
     return p.parse_args(argv)
 
 
@@ -144,10 +145,12 @@ def report_main(argv: list[str]) -> int:
             commits = load_commits(repo)
             if commits is None and args.repo:
                 return 2
+    versions = None if args.no_versions else version_rows(args)
     out = args.out or default_report_path()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
-        render(result, since=args.since, until=args.until, project=args.project, commits=commits),
+        render(result, since=args.since, until=args.until, project=args.project, commits=commits,
+               versions=versions or None),
         encoding="utf-8",
     )
     print(f"wrote {out}")
@@ -247,12 +250,142 @@ def commits_main(argv: list[str]) -> int:
     return 0
 
 
+def version_main(argv: list[str]) -> int:
+    from .versions import Version, load_versions, save_versions, store_path, upsert
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens version",
+        description="방법론 버전을 적어 둔다(이름·기간·설명). 저장 위치: ~/.ccusage-lens/versions.json",
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add", help="버전 더하기(같은 이름이면 바꿈)")
+    a.add_argument("name")
+    a.add_argument("--since", type=date.fromisoformat, help="첫날 YYYY-MM-DD")
+    a.add_argument("--until", type=date.fromisoformat, help="끝날 YYYY-MM-DD (비우면 오늘까지)")
+    a.add_argument("--project", help="프로젝트 폴더 이름 일부")
+    a.add_argument("--repo", type=Path, help="git 폴더(커밋 비교용)")
+    a.add_argument("--note", default="", help="이 버전의 방법론 한 줄 설명")
+    sub.add_parser("list", help="적어 둔 버전 보기")
+    r = sub.add_parser("remove", help="버전 지우기")
+    r.add_argument("name")
+    args = p.parse_args(argv)
+
+    versions = load_versions()
+    if args.cmd == "add":
+        v = Version(
+            name=args.name,
+            since=args.since.isoformat() if args.since else None,
+            until=args.until.isoformat() if args.until else None,
+            project=args.project,
+            repo=str(args.repo.resolve()) if args.repo else None,
+            note=args.note,
+        )
+        print(f"saved {args.name} -> {save_versions(upsert(versions, v))}")
+    elif args.cmd == "remove":
+        left = [v for v in versions if v.name != args.name]
+        if len(left) == len(versions):
+            print(f"no version named {args.name}", file=sys.stderr)
+            return 2
+        save_versions(left)
+        print(f"removed {args.name}")
+    else:
+        if not versions:
+            print(f"no versions yet ({store_path()}). add one: ccusage-lens version add v1 --since YYYY-MM-DD")
+        for v in versions:
+            print(f"{v.name}\t{v.since or '…'} ~ {v.until or '…'}\t{v.project or '(all)'}\t{v.note}")
+    return 0
+
+
+def version_rows(args: argparse.Namespace) -> list[dict] | None:
+    """버전마다 기록을 걸러 읽고 숫자를 낸다. --demo면 데모 버전·데모 기록."""
+    from .versions import demo_versions, load_versions, summarize
+
+    if args.demo:
+        from .demo import demo_commits, demo_result
+
+        return [
+            summarize(v, demo_result(v.since_date(), v.until_date(), v.project), demo_commits())
+            for v in demo_versions()
+        ]
+    root = args.root or default_root()
+    if not root.is_dir():
+        print(f"not a folder: {root} (try --demo)", file=sys.stderr)
+        return None
+    rows = []
+    for v in load_versions():
+        result = scan(root, since=v.since_date(), until=v.until_date(), project=v.project)
+        from .outcome import guess_repo
+
+        repo = Path(v.repo) if v.repo else guess_repo(result)
+        commits = load_commits(repo) if repo else None
+        rows.append(summarize(v, result, commits))
+    return rows
+
+
+def compare_table(rows: list[dict]) -> str:
+    head = ["version", "days", "tokens", "tok/day", "subagent%", "commits", "build%", "cleanup%", "tok/build"]
+
+    def share(part, whole) -> str:
+        return f"{100 * part / whole:.0f}%" if whole else "-"
+
+    body = []
+    for r in rows:
+        c = r["commits"] or {}
+        body.append([
+            r["name"], str(r["active_days"]), _fmt(r["tokens"]), _fmt(r["tokens_per_day"]),
+            share(r["subagent_tokens"], r["tokens"]),
+            str(c.get("commits", "-")), share(c.get("build", 0), c.get("commits", 0)),
+            share(c.get("cleanup", 0), c.get("commits", 0)), _fmt(r.get("tokens_per_build_commit")),
+        ])
+    widths = [max(_w(x[i]) for x in [head, *body]) for i in range(len(head))]
+
+    def fmt(cells: list[str]) -> str:
+        return "  ".join(
+            c + " " * (w - _w(c)) if i == 0 else " " * (w - _w(c)) + c
+            for i, (c, w) in enumerate(zip(cells, widths))
+        )
+
+    lines = [fmt(head), "  ".join("-" * w for w in widths), *(fmt(b) for b in body)]
+    for r in rows:
+        if r["note"]:
+            lines.append(f"\n{r['name']}: {r['note']}")
+    return "\n".join(lines)
+
+
+def _w(s: str) -> int:
+    """터미널 칸 수: 한글은 두 칸."""
+    return sum(2 if "가" <= ch <= "힣" or "ㄱ" <= ch <= "ㆎ" else 1 for ch in s)
+
+
+def compare_main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens compare",
+        description="적어 둔 방법론 버전을 나란히: 토큰·하루 평균·하위 에이전트 몫·커밋 종류·만들기 커밋 1개당 토큰.",
+    )
+    p.add_argument("--root", type=Path, default=None, help="기록 폴더 (기본 ~/.claude/projects)")
+    p.add_argument("--demo", action="store_true", help="데모 버전 둘과 가짜 기록으로")
+    p.add_argument("--json", action="store_true", help="숫자만 든 JSON")
+    args = p.parse_args(argv)
+    rows = version_rows(args)
+    if rows is None:
+        return 2
+    if not rows:
+        print("no versions yet. add one: ccusage-lens version add v1 --since YYYY-MM-DD --note '...'")
+        return 0
+    print(json.dumps({"versions": rows}, ensure_ascii=False, indent=2) if args.json else compare_table(rows))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["report"]:
         return report_main(argv[1:])
     if argv[:1] == ["commits"]:
         return commits_main(argv[1:])
+    if argv[:1] == ["version"]:
+        return version_main(argv[1:])
+    if argv[:1] == ["compare"]:
+        return compare_main(argv[1:])
     args = parse_args(argv)
     result = load(args)
     if result is None:

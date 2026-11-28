@@ -80,7 +80,8 @@ h2 { font-size: 17px; margin: 0 0 4px; }
 .row rect.seg:hover { opacity: 0.8; }
 .rows:hover .row:not(:hover) { opacity: 0.55; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
-.pair .cap { color: var(--muted); font-size: 11px; }
+.pair .cap, .vnote { color: var(--muted); font-size: 11px; }
+.vnote { font-size: 12px; margin: 0 0 2px; }
 @media (max-width: 560px) { .pair { grid-template-columns: 1fr; } }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -249,6 +250,58 @@ Tokens and commits have separate scales.</p>
 <th class="hide-narrow">−lines</th><th>tok/build</th></tr></thead><tbody>{day_rows}</tbody></table></div></section>"""
 
 
+AGENT_COLORS = ("--s1", "--k3", "--s3", "--s4", "--k1", "--k4")
+
+
+def _versions(rows: list[dict]) -> str:
+    """방법론 버전 비교: 버전마다 토큰이 어느 에이전트로 갔나(100% 막대)와 커밋 종류, 숫자 표."""
+    totals_by_agent: dict[str, int] = {}
+    for r in rows:
+        for k, v in r["agents"].items():
+            totals_by_agent[k] = totals_by_agent.get(k, 0) + v
+    named = sorted(totals_by_agent, key=lambda k: (k != MAIN_AGENT, -totals_by_agent[k]))[: len(AGENT_COLORS) - 1]
+    series = [(f"a:{k}", k, AGENT_COLORS[i]) for i, k in enumerate(named)] + [("a:(other)", "그 밖", "--k5")]
+    out, table = [], []
+    for i, r in enumerate(rows):
+        bar_row = {"key": r["name"], "total": r["tokens"]}
+        for k, v in r["agents"].items():
+            key = f"a:{k}" if k in named else "a:(other)"
+            bar_row[key] = bar_row.get(key, 0) + v
+        for key, _, _ in series:
+            bar_row.setdefault(key, 0)
+        c = r["commits"]
+        kinds = ""
+        if c and c["commits"]:
+            krow = {"key": r["name"], **c}
+            kinds = f'<div><div class="cap">커밋 종류 ({c["commits"]}개)</div>{_bar(krow, c["commits"], f"vk{i}", KIND_SERIES, "commits", "commits")}</div>'
+        period = f'{r["since"] or r["first_day"] or "…"} ~ {r["until"] or r["last_day"] or "…"}'
+        per_build = r.get("tokens_per_build_commit")
+        out.append(
+            '<div class="row"><div class="head">'
+            f'<span class="name"><b>{escape(r["name"])}</b> · {escape(period)}</span>'
+            f'<span class="num">{compact(r["tokens"])} 토큰 · 하루 {compact(r["tokens_per_day"] or 0)}</span></div>'
+            + (f'<div class="vnote">{escape(r["note"])}</div>' if r["note"] else "")
+            + '<div class="pair">'
+            f'<div><div class="cap">에이전트별 몫</div>{_bar(bar_row, r["tokens"], f"va{i}", series)}</div>'
+            f"{kinds}</div></div>"
+        )
+        table.append(
+            f"<tr><td>{escape(r['name'])}</td><td>{r['active_days']}</td><td>{compact(r['tokens'])}</td>"
+            f"<td class=\"hide-narrow\">{compact(r['tokens_per_day'] or 0)}</td>"
+            f"<td>{pct(r['subagent_tokens'], r['tokens'])}</td>"
+            f"<td>{c['commits'] if c else '-'}</td>"
+            f"<td class=\"hide-narrow\">{pct(c['build'], c['commits']) if c else '-'}</td>"
+            f"<td>{compact(per_build) if per_build else '-'}</td></tr>"
+        )
+    return f"""
+<section class="card" id="versions"><h2>방법론 버전 비교</h2>
+<p class="sub">버전마다 토큰이 어느 에이전트로 갔고, 그동안 어떤 커밋이 나왔나. 막대는 버전마다 100%.</p>
+{_legend(series)}{_legend(KIND_SERIES)}<div class="rows">{"".join(out)}</div>
+<div class="table-wrap"><table><thead><tr><th>버전</th><th>일한 날</th><th>토큰</th>
+<th class="hide-narrow">하루 평균</th><th>하위 에이전트</th><th>커밋</th><th class="hide-narrow">만들기</th>
+<th>만들기 1개당 토큰</th></tr></thead><tbody>{"".join(table)}</tbody></table></div></section>"""
+
+
 def render(
     result: ScanResult,
     since: date | None = None,
@@ -256,6 +309,7 @@ def render(
     project: str | None = None,
     generated: datetime | None = None,
     commits: list[Commit] | None = None,
+    versions: list[dict] | None = None,
 ) -> str:
     agents = group(result.records, "agent")
     days = group(result.records, "day")
@@ -283,6 +337,8 @@ def render(
         charts = '<section class="card"><p>No usage found for this filter.</p></section>'
     if commits is not None:
         charts += _results(result, commits, days, since, until)
+    if versions:
+        charts = _versions(versions) + charts
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

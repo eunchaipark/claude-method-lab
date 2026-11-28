@@ -1,0 +1,94 @@
+"""방법론 버전: 이름·기간·설명을 적어 두고, 버전마다 토큰·에이전트 몫·커밋을 나란히 본다.
+
+버전 목록은 저장소 밖 ~/.ccusage-lens/versions.json에 둔다(CCUSAGE_LENS_HOME으로 바꿈).
+적는 것은 이름·날짜·프로젝트 이름 일부·git 폴더·한 줄 설명뿐이다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass
+from datetime import date
+from pathlib import Path
+
+from .gitlog import KINDS, Commit
+from .outcome import join
+from .reader import MAIN_AGENT, ScanResult, group, totals
+
+
+@dataclass
+class Version:
+    name: str
+    since: str | None = None  # YYYY-MM-DD, 이 PC 시간대
+    until: str | None = None
+    project: str | None = None
+    repo: str | None = None
+    note: str = ""
+
+    def since_date(self) -> date | None:
+        return date.fromisoformat(self.since) if self.since else None
+
+    def until_date(self) -> date | None:
+        return date.fromisoformat(self.until) if self.until else None
+
+
+def store_path() -> Path:
+    base = os.environ.get("CCUSAGE_LENS_HOME")
+    return (Path(base) if base else Path.home() / ".ccusage-lens") / "versions.json"
+
+
+def load_versions() -> list[Version]:
+    p = store_path()
+    if not p.is_file():
+        return []
+    data = json.loads(p.read_text(encoding="utf-8"))
+    fields = Version.__dataclass_fields__
+    return [Version(**{k: v for k, v in d.items() if k in fields}) for d in data.get("versions", [])]
+
+
+def save_versions(versions: list[Version]) -> Path:
+    p = store_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    body = {"versions": [asdict(v) for v in sorted(versions, key=lambda v: (v.since or "", v.name))]}
+    p.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
+
+
+def upsert(versions: list[Version], new: Version) -> list[Version]:
+    """같은 이름이 있으면 바꾸고, 없으면 더한다."""
+    return [v for v in versions if v.name != new.name] + [new]
+
+
+def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> dict:
+    """버전 하나의 숫자: 토큰, 하루 평균, 에이전트별 몫, 커밋 종류, 만들기 커밋 1개당 토큰."""
+    agents = group(result.records, "agent")
+    days = [d for d in group(result.records, "day") if d["key"] != "unknown"]
+    t = totals(agents)
+    grand = t["total"]
+    row = {
+        **asdict(v),
+        "first_day": days[0]["key"] if days else None,
+        "last_day": days[-1]["key"] if days else None,
+        "active_days": len(days),
+        "responses": t["messages"],
+        "tokens": grand,
+        "tokens_per_day": round(grand / len(days)) if days else None,
+        "cache_read": t["cache_read_input_tokens"],
+        "subagent_tokens": sum(r["total"] for r in agents if r["key"] != MAIN_AGENT),
+        "agents": {r["key"]: r["total"] for r in agents},
+        "commits": None,
+    }
+    if commits is not None:
+        _, c = join(result.records, commits, "day", v.since_date(), v.until_date())
+        row["commits"] = {k: c[k] for k in ("commits", *KINDS, "lines_added", "lines_deleted")}
+        row["tokens_per_build_commit"] = c["tokens_per_build_commit"]
+    return row
+
+
+def demo_versions() -> list[Version]:
+    """--demo용 두 버전. 데모 기록은 앞 4일에 하위 에이전트를 많이 쓰게 짜여 있다."""
+    return [
+        Version("v1 검토 많이", "2026-11-16", "2026-11-19", note="세션 여럿, 단계마다 검토 에이전트"),
+        Version("v2 직접 작게", "2026-11-20", "2026-11-22", note="세션 하나가 직접, 검토는 끝에 한 번"),
+    ]

@@ -14,23 +14,25 @@ from .reader import MAIN_AGENT, Record, ScanResult, Stats
 FIRST_DAY = date(2026, 11, 16)
 DAYS = 7
 PROJECTS = ("C--work-demo-shop", "C--work-demo-blog")
-# (이름, 응답 수 비중, 응답 하나의 크기 배수)
+# (이름, 앞 4일 응답 수 비중, 뒤 3일 비중, 응답 하나의 크기 배수)
+# 앞 4일(데모 버전 v1)은 하위 에이전트를 많이, 뒤 3일(v2)은 메인이 직접 한다.
 AGENTS = (
-    (MAIN_AGENT, 0.55, 1.0),
-    ("general-purpose", 0.18, 0.8),
-    ("Explore", 0.12, 0.5),
-    ("code-reviewer", 0.10, 0.9),
-    ("Plan", 0.05, 0.7),
+    (MAIN_AGENT, 0.40, 0.78, 1.0),
+    ("general-purpose", 0.22, 0.10, 0.8),
+    ("Explore", 0.13, 0.06, 0.5),
+    ("code-reviewer", 0.18, 0.04, 0.9),
+    ("Plan", 0.07, 0.02, 0.7),
 )
+SWITCH_DAY = 4
 # 날짜마다 일의 양(응답 수)과 커밋 종류 수 (build, cleanup, docs, design, other)
 DAY_PLAN = (
-    (140, (4, 1, 1, 1, 0)),
-    (210, (6, 2, 1, 0, 1)),
+    (140, (3, 3, 1, 1, 0)),
+    (210, (4, 4, 2, 0, 1)),
     (90, (1, 3, 2, 0, 0)),
-    (260, (7, 2, 2, 1, 1)),
-    (180, (3, 4, 1, 0, 0)),
-    (60, (0, 1, 2, 0, 1)),
-    (120, (3, 1, 0, 1, 0)),
+    (260, (5, 5, 2, 1, 1)),
+    (150, (5, 1, 1, 0, 0)),
+    (60, (2, 0, 1, 0, 0)),
+    (120, (5, 1, 0, 0, 0)),
 )
 KIND_ORDER = ("build", "cleanup", "docs", "design", "other")
 
@@ -45,12 +47,12 @@ def demo_result(
     rng = random.Random(1128)
     result = ScanResult()
     names = [a[0] for a in AGENTS]
-    weights = [a[1] for a in AGENTS]
-    scale = {a[0]: a[2] for a in AGENTS}
+    scale = {a[0]: a[3] for a in AGENTS}
     lines = 0
     for i, (responses, _) in enumerate(DAY_PLAN):
         day = FIRST_DAY + timedelta(days=i)
         start = datetime(day.year, day.month, day.day, 9).astimezone()
+        weights = [a[1] if i < SWITCH_DAY else a[2] for a in AGENTS]
         for n in range(responses):
             proj = PROJECTS[0] if n % 4 else PROJECTS[1]
             session = f"demo-{i + 1:02d}{'a' if n < responses // 2 else 'b'}"
