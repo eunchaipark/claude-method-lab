@@ -37,6 +37,8 @@ uv run pytest                                # 시험
 | `ccusage-lens --by project\|session\|day\|agent` | 그 기준으로 묶은 표(입력·출력·캐시 쓰기·캐시 읽기 토큰). `--top N`(0이면 전부) |
 | `ccusage-lens report` | 그래프가 든 HTML 한 파일. 기본 위치 `~/ccusage-lens-report.html`, `--out`으로 바꿈. `--no-commits`면 결과 칸을 뺌 |
 | `ccusage-lens commits --by day\|session` | 토큰 옆에 커밋 수·종류·더한/뺀 줄, 만들기 커밋 1개당 토큰 |
+| `ccusage-lens version add 이름 --since … --until … --note "…"` | 방법론 버전을 적어 둔다(저장소 밖 `~/.ccusage-lens/versions.json`). `version list`·`version remove` |
+| `ccusage-lens compare` | 적어 둔 버전을 나란히: 토큰·하루 평균·하위 에이전트 몫·커밋 종류·만들기 커밋 1개당 토큰. `report`에도 '방법론 버전 비교' 칸이 들어간다 |
 | `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |
 
 모든 명령이 받는 것: `--since`·`--until YYYY-MM-DD`(이 PC 시간대 날짜), `--project <이름 일부>`, `--root <기록 폴더>`, `--demo`. `report`·`commits`는 `--repo <git 폴더>`도 받는다(안 주면 기록의 작업 폴더로 짐작).
