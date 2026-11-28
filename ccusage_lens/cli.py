@@ -5,40 +5,13 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-from .reader import TOKEN_FIELDS, Record, ScanResult, default_root, scan
+from .reader import TOKEN_FIELDS, ScanResult, default_root, group, scan, totals
 
 GROUPS = ("project", "session", "day", "agent")
 SHORT = ("input", "output", "cache_write", "cache_read")
-
-
-def group(records: list[Record], by: str) -> list[dict]:
-    sums: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0])
-    counts: dict[str, int] = defaultdict(int)
-    for r in records:
-        key = getattr(r, by)
-        acc = sums[key]
-        for i, v in enumerate(r.tokens):
-            acc[i] += v
-        counts[key] += 1
-    rows = [
-        {"key": k, "messages": counts[k], **dict(zip(TOKEN_FIELDS, v)), "total": sum(v)}
-        for k, v in sums.items()
-    ]
-    # 날짜는 시간 순서가 읽기 쉽고, 나머지는 큰 것부터
-    if by == "day":
-        rows.sort(key=lambda r: r["key"])
-    else:
-        rows.sort(key=lambda r: (-r["total"], r["key"]))
-    return rows
-
-
-def totals(rows: list[dict]) -> dict:
-    t = {k: sum(r[k] for r in rows) for k in ("messages", *TOKEN_FIELDS, "total")}
-    return t
 
 
 def to_json(result: ScanResult, by: str, rows: list[dict], top: int) -> str:
@@ -97,22 +70,64 @@ def to_table(result: ScanResult, by: str, rows: list[dict], top: int) -> str:
     return "\n".join(out)
 
 
-def parse_args(argv: list[str] | None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(
-        prog="ccusage_lens",
-        description="Claude Code usage by project / session / day / agent (numbers only).",
-    )
+def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--root", type=Path, default=None, help="folder with *.jsonl (default ~/.claude/projects)")
     p.add_argument("--since", type=date.fromisoformat, help="first local day, YYYY-MM-DD")
     p.add_argument("--until", type=date.fromisoformat, help="last local day, YYYY-MM-DD")
     p.add_argument("--project", help="only project folders whose name contains this")
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="ccusage_lens",
+        description="Claude Code usage by project / session / day / agent (numbers only). "
+        "Use 'ccusage_lens report' for an HTML report.",
+    )
+    _common(p)
     p.add_argument("--by", choices=GROUPS, default="project")
     p.add_argument("--top", type=int, default=20, help="rows to show, 0 = all (default 20)")
     p.add_argument("--json", action="store_true", help="print numbers-only JSON")
     return p.parse_args(argv)
 
 
+def default_report_path() -> Path:
+    # 진짜 숫자가 든 보고서는 저장소 밖(홈 폴더)에 둔다
+    return Path.home() / "ccusage-lens-report.html"
+
+
+def parse_report_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="ccusage_lens report",
+        description="Write a single-file HTML report (charts + tables, no scripts, no server).",
+    )
+    _common(p)
+    p.add_argument("--out", type=Path, default=None, help="output file (default ~/ccusage-lens-report.html)")
+    return p.parse_args(argv)
+
+
+def report_main(argv: list[str]) -> int:
+    from .report import render
+
+    args = parse_report_args(argv)
+    root = args.root or default_root()
+    if not root.is_dir():
+        print(f"not a folder: {root}", file=sys.stderr)
+        return 2
+    result = scan(root, since=args.since, until=args.until, project=args.project)
+    out = args.out or default_report_path()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(
+        render(result, since=args.since, until=args.until, project=args.project),
+        encoding="utf-8",
+    )
+    print(f"wrote {out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["report"]:
+        return report_main(argv[1:])
     args = parse_args(argv)
     root = args.root or default_root()
     if not root.is_dir():

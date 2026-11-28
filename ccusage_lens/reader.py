@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -244,3 +245,28 @@ def _read_meta(
         agent_tool.setdefault(agent_id, meta["toolUseId"])
     if isinstance(meta.get("agentType"), str) and meta["agentType"]:
         meta_type[agent_id] = meta["agentType"]
+
+
+def group(records: list[Record], by: str) -> list[dict]:
+    sums: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0])
+    counts: dict[str, int] = defaultdict(int)
+    for r in records:
+        key = getattr(r, by)
+        acc = sums[key]
+        for i, v in enumerate(r.tokens):
+            acc[i] += v
+        counts[key] += 1
+    rows = [
+        {"key": k, "messages": counts[k], **dict(zip(TOKEN_FIELDS, v)), "total": sum(v)}
+        for k, v in sums.items()
+    ]
+    # 날짜는 시간 순서가 읽기 쉽고, 나머지는 큰 것부터
+    if by == "day":
+        rows.sort(key=lambda r: r["key"])
+    else:
+        rows.sort(key=lambda r: (-r["total"], r["key"]))
+    return rows
+
+
+def totals(rows: list[dict]) -> dict:
+    return {k: sum(r[k] for r in rows) for k in ("messages", *TOKEN_FIELDS, "total")}
