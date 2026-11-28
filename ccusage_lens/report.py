@@ -10,6 +10,8 @@ from html import escape
 
 from .gitlog import Commit
 from .kinds import BUILD, OTHER, load_kinds
+from .analyze import METRICS
+from .feedback import BY
 from .outcome import join, kind_keys
 from .reader import MAIN_AGENT, ScanResult, group, totals
 
@@ -111,6 +113,20 @@ nav.menu a { color: var(--ink); text-decoration: none; font-size: 13px; padding:
 nav.menu a:hover, nav.menu a:focus-visible { border-color: var(--s1); outline: none; }
 section[id], .tiles[id] { scroll-margin-top: 56px; }
 code { font-size: 12px; }
+.tl { list-style: none; margin: 0; padding: 0; }
+.tl > li { position: relative; padding: 0 0 16px 20px; border-left: 2px solid var(--grid); margin-left: 6px; }
+.tl > li:last-child { border-left-color: transparent; }
+.tl > li::before { content: ""; position: absolute; left: -7px; top: 4px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--card); border: 2px solid var(--s1); }
+.tl h3 { font-size: 15px; margin: 0; }
+.fbs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.fb { border: 1px solid var(--ring); border-radius: 8px; padding: 8px 10px; font-size: 13px; overflow-wrap: anywhere; }
+.who { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; margin-right: 4px; }
+.who.user { background: var(--s1); color: #fff; }
+.who.claude { background: var(--k3); color: #fff; }
+.chip { font-size: 11px; color: var(--ink2); border: 1px solid var(--ring); border-radius: 999px; padding: 0 6px;
+  margin-right: 4px; }
+.ev { color: var(--muted); font-size: 11px; margin-top: 2px; }
 @media (max-width: 560px) {
   .hide-narrow { display: none; } .tile .value { font-size: 24px; }
   table { font-size: 12px; } th, td { padding: 5px 3px; } .card { padding: 14px 12px; }
@@ -313,10 +329,10 @@ def _versions(rows: list[dict]) -> str:
             f"{kinds}</div></div>"
         )
         table.append(
-            f"<tr><td>{escape(r['name'])}</td><td>{r['active_days']}</td><td>{compact(r['tokens'])}</td>"
+            f"<tr><td>{escape(r['name'])}</td><td class=\"hide-narrow\">{r['active_days']}</td><td>{compact(r['tokens'])}</td>"
             f"<td class=\"hide-narrow\">{compact(r['tokens_per_day'] or 0)}</td>"
             f"<td>{pct(r['subagent_tokens'], r['tokens'])}</td>"
-            f"<td>{c['commits'] if c else '-'}</td>"
+            f"<td class=\"hide-narrow\">{c['commits'] if c else '-'}</td>"
             f"<td class=\"hide-narrow\">{pct(c.get(BUILD, 0), c['commits']) if c else '-'}</td>"
             f"<td>{compact(per_build) if per_build else '-'}</td></tr>"
         )
@@ -324,9 +340,73 @@ def _versions(rows: list[dict]) -> str:
 <section class="card" id="versions"><h2>방법론 버전 비교</h2>
 <p class="sub">버전마다 토큰이 어느 에이전트로 갔고, 그동안 어떤 커밋이 나왔나. 막대는 버전마다 100%.</p>
 {_legend(series)}{_legend(kseries)}<div class="rows">{"".join(out)}</div>
-<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>버전</th><th>일한 날</th><th>토큰</th>
-<th class="hide-narrow">하루 평균</th><th>하위 에이전트</th><th>커밋</th><th class="hide-narrow">만들기</th>
-<th>만들기 1개당 토큰</th></tr></thead><tbody>{"".join(table)}</tbody></table></div></section>"""
+<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>버전</th><th class="hide-narrow">일한 날</th><th>토큰</th>
+<th class="hide-narrow">하루 평균</th><th>하위 에이전트</th><th class="hide-narrow">커밋</th><th class="hide-narrow">만들기</th>
+<th>만들기 1개당</th></tr></thead><tbody>{"".join(table)}</tbody></table></div></section>"""
+
+
+def _ev_text(ev: dict | None) -> str:
+    if not ev or "metric" not in ev:
+        return ""
+    v = ev.get("value")
+    if isinstance(v, float) and v <= 1.5 and ev["metric"].endswith("_share"):
+        shown = f"{100 * v:.1f}%"
+        th = f"{100 * ev.get('threshold', 0):.0f}%"
+    elif isinstance(v, (int, float)):
+        shown = f"{v:.2f}" if isinstance(v, float) and v < 100 else compact(round(v))
+        th = str(ev.get("threshold"))
+    else:
+        return ""
+    name = METRICS.get(ev["metric"], ev["metric"])
+    return f"근거: {name} = {shown} (기준 {ev.get('op', '')} {th})"
+
+
+def _fb_item(who: str, tags: list[str], text: str, ev: dict | None, when: str = "", auto: bool = False) -> str:
+    label = BY.get(who, who) + (" · 자동" if auto else "")
+    chips = "".join(f'<span class="chip">#{escape(t)}</span>' for t in tags)
+    meta = " · ".join(escape(x) for x in (_ev_text(ev), when) if x)
+    return (f'<li class="fb"><span class="who {"claude" if who == "claude" else "user"}">{escape(label)}</span>'
+            f'{chips}{escape(text)}' + (f'<div class="ev">{meta}</div>' if meta else "")
+            + "</li>")
+
+
+def _overlaps(f, since: str | None, until: str | None) -> bool:
+    if not (f.since or f.until):
+        return False
+    return not ((until and f.since and f.since > until) or (since and f.until and f.until < since))
+
+
+def _feedback(versions: list[dict] | None, feedback: list, period_findings: list[dict], period: str) -> str:
+    """피드백 칸: 버전(또는 이 기간) 타임라인 위에 사용자·Claude 피드백과 근거 숫자."""
+    groups, used = [], set()
+    if versions:
+        for r in versions:
+            mine = [f for f in feedback if f.version == r["name"]
+                    or (f.version is None and _overlaps(f, r["since"], r["until"]))]
+            used.update(f.id for f in mine)
+            span = f'{r["since"] or r["first_day"] or "…"} ~ {r["until"] or r["last_day"] or "…"}'
+            groups.append((r["name"], span, r["note"], r.get("findings") or [], mine))
+        rest = [f for f in feedback if f.id not in used]
+        if rest:
+            groups.append(("버전 밖", "", "", [], rest))
+    else:
+        groups.append(("이 기간", period, "", period_findings, feedback))
+    lis = []
+    for name, span, note, findings, items in groups:
+        saved_rules = {(f.evidence or {}).get("rule") for f in items if f.by == "claude"}
+        rows = [_fb_item(f.by, f.tags, f.text, f.evidence, f.created) for f in items]
+        rows += [_fb_item("claude", [x["tag"]], x["text"], x["evidence"], auto=True)
+                 for x in findings if x["rule"] not in saved_rules]
+        body = "".join(rows) or '<li class="fb">아직 피드백이 없다.</li>'
+        lis.append(
+            f'<li><h3>{escape(name)}</h3><div class="ev">{escape(span)}'
+            + (f" · {escape(note)}" if note else "") + f'</div><ul class="fbs">{body}</ul></li>'
+        )
+    return f"""
+<section class="card" id="feedback"><h2>피드백</h2>
+<p class="sub">사용자와 Claude가 적은 피드백, 그리고 숫자를 규칙에 대 본 자동 분석(Claude · 자동).
+더하기: <code>ccusage-lens feedback add "…" --version 이름</code>, 저장: <code>ccusage-lens analyze --each-version --save</code></p>
+<ul class="tl">{"".join(lis)}</ul></section>"""
 
 
 def _menu(items: list[tuple[str, str]]) -> str:
@@ -343,6 +423,8 @@ def render(
     generated: datetime | None = None,
     commits: list[Commit] | None = None,
     versions: list[dict] | None = None,
+    feedback: list | None = None,
+    period_findings: list[dict] | None = None,
 ) -> str:
     agents = group(result.records, "agent")
     days = group(result.records, "day")
@@ -370,10 +452,14 @@ def render(
         charts = '<section class="card"><p>이 조건에 맞는 사용 기록이 없다.</p></section>'
     if commits is not None:
         charts += _results(result, commits, days, since, until)
+    show_fb = bool(feedback or period_findings or any(r.get("findings") for r in versions or []))
+    if show_fb:
+        charts = _feedback(versions, feedback or [], period_findings or [], period) + charts
     if versions:
         charts = _versions(versions) + charts
     menu = [("summary", "요약")]
     menu += [("versions", "버전 비교")] if versions else []
+    menu += [("feedback", "피드백")] if show_fb else []
     menu += [("agents", "에이전트"), ("days", "날짜")] if result.records else []
     menu += [("results", "결과")] if commits is not None else []
     menu += [("tables", "표")] if result.records else []

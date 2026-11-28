@@ -146,11 +146,16 @@ def report_main(argv: list[str]) -> int:
             if commits is None and args.repo:
                 return 2
     versions = None if args.no_versions else version_rows(args)
+    from .analyze import metrics, run_rules
+    from .feedback import demo_feedback, load_feedback
+
+    fb_items = demo_feedback() if args.demo else load_feedback()
+    period_findings = run_rules(metrics(result, commits, args.since, args.until))
     out = args.out or default_report_path()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
         render(result, since=args.since, until=args.until, project=args.project, commits=commits,
-               versions=versions or None),
+               versions=versions or None, feedback=fb_items, period_findings=period_findings),
         encoding="utf-8",
     )
     print(f"wrote {out}")
@@ -386,6 +391,174 @@ def compare_main(argv: list[str]) -> int:
     return 0
 
 
+def feedback_main(argv: list[str]) -> int:
+    from . import feedback as fb
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens feedback",
+        description="방법론·기간에 대한 피드백(사용자나 Claude가 쓴 글). 저장 위치: ~/.ccusage-lens/feedback.json",
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add", help="피드백 더하기")
+    a.add_argument("text")
+    a.add_argument("--by", default="user", help="사용자(user) | claude")
+    a.add_argument("--tag", action="append", default=[], help="꼬리표, 여러 번 줄 수 있음. 예: 읽기, 검토, 넘김")
+    a.add_argument("--version", help="방법론 버전 이름")
+    a.add_argument("--since", type=date.fromisoformat)
+    a.add_argument("--until", type=date.fromisoformat)
+    ls = sub.add_parser("list", help="피드백 보기")
+    ls.add_argument("--version")
+    ls.add_argument("--json", action="store_true")
+    r = sub.add_parser("remove", help="피드백 지우기 (id, 예: f3)")
+    r.add_argument("id")
+    args = p.parse_args(argv)
+
+    items = fb.load_feedback()
+    if args.cmd == "add":
+        by = fb.normalize_by(args.by)
+        if by is None:
+            print("--by must be 사용자/user or claude", file=sys.stderr)
+            return 2
+        f = fb.add(
+            items, text=args.text, by=by, tags=args.tag, version=args.version,
+            since=args.since.isoformat() if args.since else None,
+            until=args.until.isoformat() if args.until else None,
+        )
+        fb.save_feedback(items)
+        print(f"saved {f.id}")
+    elif args.cmd == "remove":
+        left = [f for f in items if f.id != args.id]
+        if len(left) == len(items):
+            print(f"no feedback {args.id}", file=sys.stderr)
+            return 2
+        fb.save_feedback(left)
+        print(f"removed {args.id}")
+    else:
+        shown = [f for f in items if not args.version or f.version == args.version]
+        if args.json:
+            from dataclasses import asdict
+
+            print(json.dumps({"feedback": [asdict(f) for f in shown]}, ensure_ascii=False, indent=2))
+            return 0
+        for f in shown:
+            tags = " ".join(f"#{t}" for t in f.tags)
+            where = f.version or f"{f.since or '…'}~{f.until or '…'}"
+            print(f"{f.id}  {f.created}  {fb.BY.get(f.by, f.by)}  [{where}] {tags}\n    {f.text}")
+        if not shown:
+            print(f"no feedback yet ({fb.feedback_path()})")
+    return 0
+
+
+def analyze_main(argv: list[str]) -> int:
+    from . import feedback as fb
+    from .analyze import metrics, run_rules
+    from .versions import Version, demo_versions, load_versions
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens analyze",
+        description="숫자를 규칙에 대 보고 발견(읽기 과다·총괄 문맥·에이전트 시작 비용·넘김 비용 …)을 근거 숫자와 함께 낸다. "
+        "규칙: ccusage-lens rule list",
+    )
+    _common(p)
+    p.add_argument("--repo", type=Path, default=None, help="git 폴더 (기본: 기록으로 짐작)")
+    p.add_argument("--version", help="이 방법론 버전의 기간·프로젝트로")
+    p.add_argument("--each-version", action="store_true", help="적어 둔 버전마다")
+    p.add_argument("--save", action="store_true", help="발견을 Claude 피드백으로 저장 (같은 것은 한 번만)")
+    p.add_argument("--json", action="store_true")
+    args = p.parse_args(argv)
+
+    all_versions = demo_versions() if args.demo else load_versions()
+    if args.version:
+        targets = [v for v in all_versions if v.name == args.version]
+        if not targets:
+            print(f"no version named {args.version}", file=sys.stderr)
+            return 2
+    elif args.each_version:
+        targets = all_versions
+    else:
+        targets = [Version(
+            name="(기간)", since=args.since.isoformat() if args.since else None,
+            until=args.until.isoformat() if args.until else None, project=args.project,
+            repo=str(args.repo) if args.repo else None,
+        )]
+
+    out = []
+    for v in targets:
+        if args.demo:
+            from .demo import demo_commits, demo_result
+
+            result, commits = demo_result(v.since_date(), v.until_date(), v.project), demo_commits()
+        else:
+            root = args.root or default_root()
+            if not root.is_dir():
+                print(f"not a folder: {root} (try --demo)", file=sys.stderr)
+                return 2
+            result = scan(root, since=v.since_date(), until=v.until_date(), project=v.project)
+            from .outcome import guess_repo
+
+            repo = Path(v.repo) if v.repo else guess_repo(result)
+            commits = load_commits(repo) if repo else None
+        m = metrics(result, commits, v.since_date(), v.until_date())
+        out.append({"version": None if v.name == "(기간)" else v.name, "since": v.since, "until": v.until,
+                    "metrics": m, "findings": run_rules(m)})
+
+    if args.save:
+        items = fb.load_feedback()
+        seen = {(f.evidence or {}).get("rule", "") + "|" + str(f.version) + "|" + str(f.since) + "|" + str(f.until)
+                for f in items if f.by == "claude"}
+        added = 0
+        for t in out:
+            for f in t["findings"]:
+                key = f"{f['rule']}|{t['version']}|{t['since']}|{t['until']}"
+                if key in seen:
+                    continue
+                fb.add(items, text=f["text"], by="claude", tags=[f["tag"]], version=t["version"],
+                       since=t["since"], until=t["until"], evidence={"rule": f["rule"], **f["evidence"]})
+                seen.add(key)
+                added += 1
+        if not args.demo:
+            fb.save_feedback(items)
+        print(f"saved {added} finding(s) as Claude feedback" + (" (demo: not written)" if args.demo else ""),
+              file=sys.stderr)
+
+    if args.json:
+        print(json.dumps({"analyses": out}, ensure_ascii=False, indent=2))
+        return 0
+    for t in out:
+        m = t["metrics"]
+        head = t["version"] or "selected period"
+        print(f"== {head} ({t['since'] or '…'} ~ {t['until'] or '…'}) · tokens {_fmt(m['tokens'])}")
+        for f in t["findings"]:
+            e = f["evidence"]
+            val = e["value"]
+            shown = f"{val:.2f}" if isinstance(val, float) else f"{val:,}"
+            print(f"  [{f['tag']}] {f['text']}\n      근거: {e['metric']} = {shown} ({e['op']} {e['threshold']})")
+        if not t["findings"]:
+            print("  no rule matched")
+    return 0
+
+
+def rule_main(argv: list[str]) -> int:
+    from .analyze import METRICS, load_rules, rules_path
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens rule",
+        description="자동 분석 규칙 보기. 더하거나 바꾸려면 rules.json에 같은 꼴로 적는다(같은 이름이면 바꿈, "
+        "\"enabled\": false면 끔).",
+    )
+    p.add_argument("cmd", choices=("list",))
+    p.parse_args(argv)
+    for r in load_rules():
+        print(f"{r.name}\t{r.metric} {r.op} {r.value}\t#{r.tag}\t{r.message}")
+    print("\nmetrics:")
+    for k, v in METRICS.items():
+        print(f"  {k}\t{v}")
+    print(f"\nrules file: {rules_path()}")
+    print('  form: {"rules": [{"name": "...", "metric": "...", "op": ">", "value": 0.5, "tag": "...", '
+          '"message": "... {pct} / {num} / {x} ..."}]}')
+    return 0
+
+
 def kind_main(argv: list[str]) -> int:
     import re
 
@@ -441,6 +614,12 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["kind"]:
         return kind_main(argv[1:])
+    if argv[:1] == ["feedback"]:
+        return feedback_main(argv[1:])
+    if argv[:1] == ["analyze"]:
+        return analyze_main(argv[1:])
+    if argv[:1] == ["rule"]:
+        return rule_main(argv[1:])
     if argv[:1] == ["report"]:
         return report_main(argv[1:])
     if argv[:1] == ["commits"]:

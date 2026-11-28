@@ -2,11 +2,11 @@
 
 ![tests](https://github.com/eunchaipark/SelfAudit/actions/workflows/test.yml/badge.svg)
 
-내 PC의 Claude Code 대화 기록을 읽어 **토큰이 어느 에이전트에 갔고, 그동안 git 커밋이 몇 개 나왔나**를 표와 HTML 보고서로 보여 준다.
+내 PC의 Claude Code 대화 기록을 읽어 **토큰이 어느 에이전트에 갔고, 그동안 git 커밋이 몇 개 나왔나**를 표와 HTML 보고서로 보여 준다. 일하는 방법론을 버전으로 적어 두고 버전끼리 비교하며, 숫자를 규칙에 대 본 자동 분석과 사람이 쓴 피드백을 같은 타임라인에 쌓는다.
 
 | 보고서 (넓은 화면, `--demo`) | 좁은 화면 |
 |---|---|
-| <img src="docs/images/report-light.png" width="560" alt="에이전트별 토큰 막대와 날짜별 토큰·커밋 막대"> | <img src="docs/images/report-narrow.png" width="220" alt="폰 폭에서 본 같은 보고서"> |
+| <img src="docs/images/report-light.png" width="560" alt="요약 숫자, 방법론 버전 비교 막대, 피드백 타임라인"> | <img src="docs/images/report-narrow.png" width="220" alt="폰 폭에서 본 같은 보고서"> |
 
 캡처는 모두 코드 안의 가짜 기록(`--demo`)으로 만든 것이다.
 
@@ -14,6 +14,7 @@
 [ccusage](https://github.com/ryoppippi/ccusage) 같은 도구는 날짜·세션·모델별 **합계와 비용**을 잘 보여 준다. 이 도구는 두 가지를 더 본다.
 - **에이전트별로 나눈다**: 메인 대화와 하위 에이전트(`general-purpose`, `Explore`, 직접 만든 에이전트 …)의 몫을 따로 센다. "검토 에이전트가 토큰의 몇 %를 썼나"에 답한다.
 - **결과(git 커밋)와 잇는다**: 같은 날 커밋 수·바뀐 줄·커밋 종류를 토큰 옆에 놓고, 만들기 커밋 1개당 토큰을 낸다.
+- **방법론을 고쳐 간다**: 버전(예: "검토 많이" → "직접·작게")마다 숫자를 나란히 놓고, "캐시 읽기 97% — 같은 문맥을 다시 읽는 데 많이 쓴다"처럼 근거 숫자가 붙은 발견과 피드백을 남긴다.
 
 ## 빠른 시작
 Python 3.13과 [uv](https://docs.astral.sh/uv/)가 있으면 된다. 설치할 외부 패키지는 없다(표준 라이브러리만).
@@ -39,6 +40,8 @@ uv run pytest                                # 시험
 | `ccusage-lens commits --by day\|session` | 토큰 옆에 커밋 수·종류·더한/뺀 줄, 만들기 커밋 1개당 토큰 |
 | `ccusage-lens version add 이름 --since … --until … --note "…"` | 방법론 버전을 적어 둔다(저장소 밖 `~/.ccusage-lens/versions.json`). `version list`·`version remove` |
 | `ccusage-lens kind add 이름 --match '정규식' --label 보고서이름` | 커밋 종류를 더하거나 기본 종류의 규칙을 바꾼다(저장소 밖 `~/.ccusage-lens/kinds.json`). 표·보고서·버전 비교가 종류 수만큼 칸을 늘린다. `kind list`·`kind remove` |
+| `ccusage-lens feedback add "글" --by 사용자\|claude --tag 읽기 --version 이름` | 피드백을 적는다(저장소 밖 `~/.ccusage-lens/feedback.json`). `feedback list`·`feedback remove f3`. 보고서 '피드백' 칸에 버전별 타임라인으로 나온다 |
+| `ccusage-lens analyze [--each-version] [--save]` | 숫자를 규칙에 대 보고 발견을 근거 숫자와 함께 낸다(읽기 과다·총괄 문맥·하위 에이전트 몫·에이전트 시작 비용·넘김 비용). `--save`면 Claude 피드백으로 저장(같은 것은 한 번). 규칙은 `rule list`로 보고 `~/.ccusage-lens/rules.json`으로 더하거나 바꾼다 |
 | `ccusage-lens compare` | 적어 둔 버전을 나란히: 토큰·하루 평균·하위 에이전트 몫·커밋 종류·만들기 커밋 1개당 토큰. `report`에도 '방법론 버전 비교' 칸이 들어간다 |
 | `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |
 
@@ -48,11 +51,13 @@ uv run pytest                                # 시험
 - **같은 응답은 한 번**: 기록에는 한 응답이 여러 줄로 적힌다. 같은 `message.id`는 처음 본 줄만 센다. 깨진 줄은 건너뛰고 몇 줄인지 적는다.
 - **하위 에이전트 이름**: 하위 에이전트 기록(`subagents/agent-*.jsonl`)을 부모 대화의 Task/Agent 호출과 이어 `subagent_type`을 찾는다. 못 찾으면 `meta.json`의 `agentType`, 그래도 없으면 `subagent(unknown)`. 하위 에이전트가 아니면 `main`.
 - **커밋 종류**: 제목 앞부분을 규칙(정규식)에 위에서부터 맞춰 처음 맞는 종류로 나눈다. 기본은 만들기 `[T..]`·`[만들기]`·`[구현]`, 정리 `[총괄]`·`[정리]`, 문서 `[문서]`·`[기록]`, 설계 `[설계]`, 나머지는 그 밖. 일하는 방식이 바뀌어 역할이 늘면 `kind add review --match '\[검토' --label 검토`처럼 더한다. '만들기 커밋 1개당 토큰'은 `build` 종류로 센다.
+- **자동 분석의 지표**: 캐시 읽기 몫, 메인 대화 몫, 하위 에이전트 몫, 하위 에이전트 1회(같은 agentId)당 캐시 쓰기, 정리 커밋 ÷ 만들기 커밋 등. 기준값(예: 캐시 읽기 90%)은 출발점일 뿐이라 `rules.json`으로 바꾼다.
 - **커밋을 세션에 붙이기(어림)**: 커밋 바로 앞 60분 안에 응답이 있던 세션이 만든 것으로 본다. 없으면 `(no session)`. 세션 둘이 겹쳐 일하면 틀릴 수 있다.
 
 ## 개인정보
 - 대화 본문·도구 결과·커밋 본문·diff·파일 경로는 읽어도 출력하지 않는다. 나오는 것은 숫자·프로젝트 폴더 이름·세션 id·에이전트 이름·날짜뿐이다.
 - 보고서 기본 위치가 저장소 밖(홈 폴더)인 것은, 진짜 숫자가 든 파일이 실수로 커밋되지 않게 하려는 것이다.
+- 버전·종류 규칙·분석 규칙·피드백도 저장소 밖 `~/.ccusage-lens/`에 둔다. 피드백 글에는 코드나 경로가 들어갈 수 있어서다. 보고서는 피드백 글을 이스케이프해 넣는다.
 - 시험과 캡처는 가짜 기록으로만 한다.
 
 ## 한계
@@ -60,6 +65,7 @@ uv run pytest                                # 시험
 - 커밋 종류는 제목 앞부분 규칙에 기대므로, 규칙에 맞지 않는 제목은 '그 밖'이 된다(`kind add`로 규칙을 더해 맞춘다).
 - 큰 삭제 커밋(예: 초기화)이 있으면 '바뀐 줄 1천 줄당 토큰'이 낮게 나온다.
 - 기록 형식은 Claude Code 내부 형식이라 바뀌면 다시 맞춰야 한다.
+- 버전은 날짜 단위라, 방법론을 하루 중간에 바꾸면 그날은 한 버전에만 들어간다.
 
 ## 만든 이유
 앞 판 프로젝트(여러 에이전트로 보안 점검 실험)에서 토큰을 많이 썼는데 무엇이 완성됐는지 보이지 않았다. 손으로 나눠 보니 토큰의 65%가 코드 만들기 밖(검토·문서 맞추기·정리)에 쓰였다. 그 분석을 도구로 만들었다. 이 도구의 `commits`로 앞 판을 다시 보면 커밋 161개 중 정리가 43%, 만들기가 30%였다.

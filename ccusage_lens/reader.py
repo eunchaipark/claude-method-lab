@@ -37,6 +37,7 @@ class Record:
     agent: str
     tokens: tuple[int, int, int, int]
     ts: datetime | None = None  # 로컬 시각 (커밋과 잇는 데 씀)
+    run: str | None = None  # 하위 에이전트 한 번 띄운 것의 agentId (메인이면 None)
 
 
 @dataclass
@@ -195,6 +196,7 @@ def scan(
                 agent=_agent_label(p.agent_id, tool_type, agent_tool, meta_type),
                 tokens=p.tokens,
                 ts=p.ts,
+                run=p.agent_id or None,
             )
         )
     return result

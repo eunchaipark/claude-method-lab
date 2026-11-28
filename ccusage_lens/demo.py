@@ -70,8 +70,10 @@ def demo_result(
                 continue
             if not _in(day, since, until):
                 continue
+            # 하위 에이전트는 응답 6개쯤마다 새로 띄운 것으로 친다
+            run = None if agent == MAIN_AGENT else f"{session}-{agent}-{n // 6}"
             result.records.append(
-                Record(project=proj, session=session, day=day.isoformat(), agent=agent, tokens=tokens, ts=ts)
+                Record(project=proj, session=session, day=day.isoformat(), agent=agent, tokens=tokens, ts=ts, run=run)
             )
     dup = len(result.records) // 9  # 실제 기록처럼 같은 message.id가 두 줄에 적힌 셈
     result.stats = Stats(
