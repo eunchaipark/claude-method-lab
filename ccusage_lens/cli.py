@@ -75,13 +75,27 @@ def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--since", type=date.fromisoformat, help="first local day, YYYY-MM-DD")
     p.add_argument("--until", type=date.fromisoformat, help="last local day, YYYY-MM-DD")
     p.add_argument("--project", help="only project folders whose name contains this")
+    p.add_argument("--demo", action="store_true", help="use built-in fake records and commits (no files read)")
+
+
+def load(args: argparse.Namespace) -> ScanResult | None:
+    """--demo면 가짜 기록, 아니면 기록 폴더를 읽는다. 폴더가 없으면 None."""
+    if args.demo:
+        from .demo import demo_result
+
+        return demo_result(since=args.since, until=args.until, project=args.project)
+    root = args.root or default_root()
+    if not root.is_dir():
+        print(f"not a folder: {root} (try --demo)", file=sys.stderr)
+        return None
+    return scan(root, since=args.since, until=args.until, project=args.project)
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="ccusage_lens",
+        prog="ccusage-lens",
         description="Claude Code usage by project / session / day / agent (numbers only). "
-        "Use 'ccusage_lens report' for an HTML report.",
+        "Use 'ccusage-lens report' for an HTML report.",
     )
     _common(p)
     p.add_argument("--by", choices=GROUPS, default="project")
@@ -97,7 +111,7 @@ def default_report_path() -> Path:
 
 def parse_report_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="ccusage_lens report",
+        prog="ccusage-lens report",
         description="Write a single-file HTML report (charts + tables, no scripts, no server).",
     )
     _common(p)
@@ -112,13 +126,15 @@ def report_main(argv: list[str]) -> int:
     from .report import render
 
     args = parse_report_args(argv)
-    root = args.root or default_root()
-    if not root.is_dir():
-        print(f"not a folder: {root}", file=sys.stderr)
+    result = load(args)
+    if result is None:
         return 2
-    result = scan(root, since=args.since, until=args.until, project=args.project)
     commits = None
-    if not args.no_commits:
+    if args.demo and not args.no_commits:
+        from .demo import demo_commits
+
+        commits = demo_commits()
+    elif not args.no_commits:
         from .outcome import guess_repo
 
         repo = args.repo or guess_repo(result)
@@ -197,7 +213,7 @@ def commits_table(rows: list[dict], total: dict, by: str) -> str:
 
 def parse_commits_args(argv: list[str]) -> argparse.Namespace:
     p = argparse.ArgumentParser(
-        prog="ccusage_lens commits",
+        prog="ccusage-lens commits",
         description="Tokens next to git commits (count, changed lines, kind by subject prefix).",
     )
     _common(p)
@@ -211,13 +227,16 @@ def commits_main(argv: list[str]) -> int:
     from .outcome import join
 
     args = parse_commits_args(argv)
-    root = args.root or default_root()
-    if not root.is_dir():
-        print(f"not a folder: {root}", file=sys.stderr)
+    result = load(args)
+    if result is None:
         return 2
-    result = scan(root, since=args.since, until=args.until, project=args.project)
-    repo = resolve_repo(args.repo, result)
-    commits = load_commits(repo) if repo else None
+    if args.demo:
+        from .demo import demo_commits
+
+        commits = demo_commits()
+    else:
+        repo = resolve_repo(args.repo, result)
+        commits = load_commits(repo) if repo else None
     if commits is None:
         return 2
     rows, total = join(result.records, commits, args.by, args.since, args.until)
@@ -235,12 +254,18 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["commits"]:
         return commits_main(argv[1:])
     args = parse_args(argv)
-    root = args.root or default_root()
-    if not root.is_dir():
-        print(f"not a folder: {root}", file=sys.stderr)
+    result = load(args)
+    if result is None:
         return 2
-    result = scan(root, since=args.since, until=args.until, project=args.project)
     rows = group(result.records, args.by)
     top = max(0, args.top)
     print(to_json(result, args.by, rows, top) if args.json else to_table(result, args.by, rows, top))
     return 0
+
+
+def run() -> None:
+    """설치한 명령(ccusage-lens)의 진입점."""
+    # 파이프로 넘길 때도 한글(커밋 종류 설명·이름)이 깨지지 않게
+    if not sys.stdout.isatty():
+        sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main())

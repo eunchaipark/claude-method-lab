@@ -1,51 +1,66 @@
-# SelfAudit — Claude Code 사용량 분석기
+# ccusage-lens — Claude Code 사용량 분석기
 
-내 PC의 Claude Code 대화 기록을 읽어 **토큰이 어떤 일에 갔고, 그 결과 무엇이 완성됐나**를 보여 준다.
-예: "이번 주 토큰의 35%가 코드 만들기, 18%가 검토, 16%가 문서 맞추기 — 커밋 130개 중 60개가 정리 커밋".
+![tests](https://github.com/eunchaipark/SelfAudit/actions/workflows/test.yml/badge.svg)
 
-왜: 2026-11 앞 판(REA 실험)에서 토큰을 많이 썼는데 무엇이 완성됐는지 보이지 않았다. 그때 손으로 한 분석을 도구로 만든다.
-비슷한 도구(ccusage 등)는 일·세션별 합계를 보여 준다. 이 도구는 **에이전트·작업 종류별로 나누고 git 커밋(결과)과 잇는 것**이 다르다.
+내 PC의 Claude Code 대화 기록을 읽어 **토큰이 어느 에이전트에 갔고, 그동안 git 커밋이 몇 개 나왔나**를 표와 HTML 보고서로 보여 준다.
 
-## 단계
-1. **명령줄 도구**: `~/.claude/projects/**/*.jsonl`(하위 에이전트 기록 포함)에서 사용량만 읽어 표로 — 프로젝트·세션·날짜·에이전트별 입력·출력·캐시 쓰기·캐시 읽기 토큰. 같은 `message.id`는 한 번만 센다.
-2. **보고서 한 장**: 같은 숫자를 그래프가 든 HTML 한 파일로(서버 없음).
-3. **결과와 잇기**: 같은 시간대의 git 커밋 수·바뀐 줄과 나란히 — "토큰 대비 완성된 것".
+| 보고서 (넓은 화면, `--demo`) | 좁은 화면 |
+|---|---|
+| <img src="docs/images/report-light.png" width="560" alt="에이전트별 토큰 막대와 날짜별 토큰·커밋 막대"> | <img src="docs/images/report-narrow.png" width="220" alt="폰 폭에서 본 같은 보고서"> |
 
-## 쓰는 법 (1단계)
+캡처는 모두 코드 안의 가짜 기록(`--demo`)으로 만든 것이다.
+
+## 무엇이 다른가
+[ccusage](https://github.com/ryoppippi/ccusage) 같은 도구는 날짜·세션·모델별 **합계와 비용**을 잘 보여 준다. 이 도구는 두 가지를 더 본다.
+- **에이전트별로 나눈다**: 메인 대화와 하위 에이전트(`general-purpose`, `Explore`, 직접 만든 에이전트 …)의 몫을 따로 센다. "검토 에이전트가 토큰의 몇 %를 썼나"에 답한다.
+- **결과(git 커밋)와 잇는다**: 같은 날 커밋 수·바뀐 줄·커밋 종류를 토큰 옆에 놓고, 만들기 커밋 1개당 토큰을 낸다.
+
+## 빠른 시작
+Python 3.13과 [uv](https://docs.astral.sh/uv/)가 있으면 된다. 설치할 외부 패키지는 없다(표준 라이브러리만).
+
 ```
-uv run python -m ccusage_lens                       # 프로젝트별, 상위 20개
-uv run python -m ccusage_lens --by agent --project SelfAudit --since 2026-11-24 --until 2026-11-28
-uv run python -m ccusage_lens --by day --json       # 숫자만 든 JSON
-uv run pytest                                       # 가짜 기록으로 시험
+uvx --from git+https://github.com/eunchaipark/SelfAudit ccusage-lens --demo --by agent
 ```
-- `--by project|session|day|agent`, `--top N`(0이면 전부), `--root <폴더>`(기본 `~/.claude/projects`).
-- 날짜는 기록의 UTC 시각을 이 PC 시간대로 바꿔 나눈다.
-- 에이전트 이름: 부모 기록의 Task/Agent 호출 `subagent_type`(결과 줄의 `agentId`나 `meta.json`의 `toolUseId`로 이음). 못 찾으면 `meta.json`의 `agentType`. 하위 에이전트가 아닌 줄은 `main`.
-- 깨진 줄은 건너뛰고 몇 줄인지 표 밑에 적는다. 같은 `message.id`는 처음 본 한 줄만 센다.
 
-## 보고서 (2단계)
+저장소를 받아서 돌릴 때:
 ```
-uv run python -m ccusage_lens report --project SelfAudit --since 2026-11-24 --until 2026-11-28
+git clone https://github.com/eunchaipark/SelfAudit && cd SelfAudit
+uv run ccusage-lens --demo --by agent        # 기록이 없어도 가짜 기록으로 표
+uv run ccusage-lens report --demo --out demo.html   # 가짜 기록으로 보고서
+uv run ccusage-lens --by agent               # 내 기록(~/.claude/projects)
+uv run pytest                                # 시험
 ```
-- HTML 한 파일: 맨 위 숫자 셋(총 토큰·하위 에이전트 몫·캐시 읽기 몫), 에이전트별·날짜별 쌓은 막대(SVG, 막대 위에 올리면 숫자), 1단계와 같은 표.
-- 기본 저장 위치는 저장소 밖 `~/ccusage-lens-report.html`(`--out`으로 바꿈). 진짜 숫자 보고서는 저장소에 넣지 않는다.
-- 외부 스크립트·글꼴 없음. 밝은·어두운 화면을 따르고, 폰 폭(375px)에서도 가로 스크롤이 없다.
 
-## 결과와 잇기 (3단계)
-```
-uv run python -m ccusage_lens commits --project SelfAudit --since 2026-11-24 --until 2026-11-28
-uv run python -m ccusage_lens commits --by session --json
-```
-- `git log --all --numstat`을 셸 없이 불러 커밋 시각·더한/뺀 줄 수·제목 앞 `[..]` 접두어만 쓴다. 제목 글·본문·diff·파일 경로는 출력하지 않는다.
-- 종류: 만들기 `[T..]`, 정리 `[총괄]`, 문서 `[문서]`·`[기록]`, 설계 `[설계]`, 그 밖.
-- 지표: 만들기 커밋 1개당 토큰, 바뀐 줄(더한+뺀) 1천 줄당 토큰. 큰 삭제(예: 초기화 커밋)가 있으면 뒤 지표가 낮아진다.
-- `--repo`를 안 주면 기록의 작업 폴더(`cwd`)로 짐작한다(프로젝트가 하나로 걸러졌을 때만).
-- 세션별: 커밋 바로 앞 60분 안에 응답이 있던 세션에 붙인다(어림). 없으면 `(no session)`.
-- `report`도 같은 저장소를 찾으면 '결과' 칸(날짜별 토큰 막대와 커밋 막대를 나란히, 종류별 표)을 넣는다. 빼려면 `--no-commits`.
+## 명령
+| 명령 | 하는 일 |
+|---|---|
+| `ccusage-lens --by project\|session\|day\|agent` | 그 기준으로 묶은 표(입력·출력·캐시 쓰기·캐시 읽기 토큰). `--top N`(0이면 전부) |
+| `ccusage-lens report` | 그래프가 든 HTML 한 파일. 기본 위치 `~/ccusage-lens-report.html`, `--out`으로 바꿈. `--no-commits`면 결과 칸을 뺌 |
+| `ccusage-lens commits --by day\|session` | 토큰 옆에 커밋 수·종류·더한/뺀 줄, 만들기 커밋 1개당 토큰 |
+| `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |
 
-## 지키는 것
-- 대화 본문은 읽어도 옮기지 않는다. 출력·저장소에는 숫자·이름·시각만 남긴다(기록에는 내 코드·경로가 들어 있다).
-- 시험은 가짜 기록 파일로만 한다. 진짜 기록은 저장소에 넣지 않는다.
-- 표준 라이브러리로 시작한다(Python 3.13, uv).
+모든 명령이 받는 것: `--since`·`--until YYYY-MM-DD`(이 PC 시간대 날짜), `--project <이름 일부>`, `--root <기록 폴더>`, `--demo`. `report`·`commits`는 `--repo <git 폴더>`도 받는다(안 주면 기록의 작업 폴더로 짐작).
 
-앞 판 전체는 태그 `archive/before-reset-1128`에 있다. 저장소 밖 `.tools/`(휴대용 Node·REA)는 남아 있다.
+## 어떻게 세나
+- **같은 응답은 한 번**: 기록에는 한 응답이 여러 줄로 적힌다. 같은 `message.id`는 처음 본 줄만 센다. 깨진 줄은 건너뛰고 몇 줄인지 적는다.
+- **하위 에이전트 이름**: 하위 에이전트 기록(`subagents/agent-*.jsonl`)을 부모 대화의 Task/Agent 호출과 이어 `subagent_type`을 찾는다. 못 찾으면 `meta.json`의 `agentType`, 그래도 없으면 `subagent(unknown)`. 하위 에이전트가 아니면 `main`.
+- **커밋 종류**: 제목 앞 `[..]` 접두어로만 나눈다 — 만들기 `[T..]`, 정리 `[총괄]`, 문서 `[문서]`·`[기록]`, 설계 `[설계]`, 그 밖.
+- **커밋을 세션에 붙이기(어림)**: 커밋 바로 앞 60분 안에 응답이 있던 세션이 만든 것으로 본다. 없으면 `(no session)`. 세션 둘이 겹쳐 일하면 틀릴 수 있다.
+
+## 개인정보
+- 대화 본문·도구 결과·커밋 본문·diff·파일 경로는 읽어도 출력하지 않는다. 나오는 것은 숫자·프로젝트 폴더 이름·세션 id·에이전트 이름·날짜뿐이다.
+- 보고서 기본 위치가 저장소 밖(홈 폴더)인 것은, 진짜 숫자가 든 파일이 실수로 커밋되지 않게 하려는 것이다.
+- 시험과 캡처는 가짜 기록으로만 한다.
+
+## 한계
+- 토큰 수만 센다. 모델별 값이 달라 비용(달러)은 내지 않는다.
+- 커밋 종류는 제목 접두어 규칙에 기대므로, 다른 규칙을 쓰는 저장소에서는 대부분 '그 밖'이 된다.
+- 큰 삭제 커밋(예: 초기화)이 있으면 '바뀐 줄 1천 줄당 토큰'이 낮게 나온다.
+- 기록 형식은 Claude Code 내부 형식이라 바뀌면 다시 맞춰야 한다.
+
+## 만든 이유
+앞 판 프로젝트(여러 에이전트로 보안 점검 실험)에서 토큰을 많이 썼는데 무엇이 완성됐는지 보이지 않았다. 손으로 나눠 보니 토큰의 65%가 코드 만들기 밖(검토·문서 맞추기·정리)에 쓰였다. 그 분석을 도구로 만들었다. 이 도구의 `commits`로 앞 판을 다시 보면 커밋 161개 중 정리가 43%, 만들기가 30%였다.
+
+앞 판 전체는 태그 `archive/before-reset-1128`에 있다.
+
+라이선스: 미정
