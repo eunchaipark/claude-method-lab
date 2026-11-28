@@ -36,4 +36,4 @@ def test_demo_report(tmp_path):
     out = tmp_path / "r.html"
     assert main(["report", "--demo", "--out", str(out)]) == 0
     html = out.read_text(encoding="utf-8")
-    assert "Results — git commits" in html and "general-purpose" in html
+    assert "결과 — git 커밋" in html and "general-purpose" in html

@@ -15,10 +15,10 @@ from .reader import MAIN_AGENT, ScanResult, group, totals
 
 # 쌓는 순서 = 범례 순서. 가장 큰 캐시 읽기를 바닥(왼쪽)에 둔다.
 SERIES = (
-    ("cache_read_input_tokens", "Cache read", "--s1"),
-    ("cache_creation_input_tokens", "Cache write", "--s2"),
-    ("output_tokens", "Output", "--s3"),
-    ("input_tokens", "Input", "--s4"),
+    ("cache_read_input_tokens", "캐시 읽기", "--s1"),
+    ("cache_creation_input_tokens", "캐시 쓰기", "--s2"),
+    ("output_tokens", "출력", "--s3"),
+    ("input_tokens", "입력", "--s4"),
 )
 # 커밋 종류 색: 종류가 늘면 차례로 돌려 쓴다. "그 밖"은 늘 회색.
 KIND_COLORS = ("--k1", "--k2", "--k3", "--k4", "--k6", "--k7", "--k8")
@@ -104,6 +104,13 @@ th:first-child, td:first-child { text-align: left; }
 td { text-align: right; }
 tfoot td { font-weight: 600; border-bottom: 0; }
 .foot { color: var(--muted); font-size: 12px; }
+nav.menu { position: sticky; top: 0; z-index: 2; background: var(--bg); margin: 0 -16px 16px; padding: 8px 16px;
+  border-bottom: 1px solid var(--grid); display: flex; flex-wrap: wrap; gap: 6px; }
+nav.menu a { color: var(--ink); text-decoration: none; font-size: 13px; padding: 4px 10px; border-radius: 999px;
+  border: 1px solid var(--ring); background: var(--card); }
+nav.menu a:hover, nav.menu a:focus-visible { border-color: var(--s1); outline: none; }
+section[id], .tiles[id] { scroll-margin-top: 56px; }
+code { font-size: 12px; }
 @media (max-width: 560px) {
   .hide-narrow { display: none; } .tile .value { font-size: 24px; }
   table { font-size: 12px; } th, td { padding: 5px 3px; } .card { padding: 14px 12px; }
@@ -123,7 +130,7 @@ def pct(part: int, whole: int) -> str:
 
 
 def _bar(
-    row: dict, scale: int, clip_id: str, series=SERIES, total_key: str = "total", unit: str = "tokens"
+    row: dict, scale: int, clip_id: str, series=SERIES, total_key: str = "total", unit: str = "토큰"
 ) -> str:
     """한 줄 막대: 종류별로 쌓은 SVG. x·폭은 %로 써서 화면 폭에 맞게 늘고 준다."""
     total = row[total_key]
@@ -136,7 +143,7 @@ def _bar(
         if not v:
             continue
         w = 100 * v / scale
-        tip = f"{escape(row['key'])} · {label}: {v:,} ({pct(v, total)})"
+        tip = f"{escape(row['key'])} · {escape(label)}: {v:,} ({pct(v, total)})"
         parts.append(
             f'<rect class="seg" x="{x:.4f}%" y="0" width="{w:.4f}%" height="14" '
             f'fill="var({var})"><title>{tip}</title></rect>'
@@ -169,7 +176,7 @@ def _bars(rows: list[dict], prefix: str, grand: int) -> str:
 
 def _legend(series=SERIES) -> str:
     items = "".join(
-        f'<li><span class="sw" style="background:var({var})"></span>{label}</li>'
+        f'<li><span class="sw" style="background:var({var})"></span>{escape(label)}</li>'
         for _, label, var in series
     )
     return f'<ul class="legend">{items}</ul>'
@@ -179,15 +186,15 @@ def _fold(rows: list[dict], limit: int) -> list[dict]:
     if len(rows) <= limit:
         return rows
     rest = rows[limit - 1 :]
-    return rows[: limit - 1] + [{"key": f"other ({len(rest)})", **totals(rest)}]
+    return rows[: limit - 1] + [{"key": f"그 밖 ({len(rest)})", **totals(rest)}]
 
 
 def _table(rows: list[dict], first: str) -> str:
     t = totals(rows)
     head = (
-        f"<tr><th>{escape(first)}</th><th class=\"hide-narrow\">msgs</th>"
-        "<th class=\"hide-narrow\">input</th><th>output</th><th class=\"hide-narrow\">cache write</th>"
-        "<th class=\"hide-narrow\">cache read</th><th>total</th><th>%</th></tr>"
+        f"<tr><th>{escape(first)}</th><th class=\"hide-narrow\">응답</th>"
+        "<th class=\"hide-narrow\">입력</th><th>출력</th><th class=\"hide-narrow\">캐시 쓰기</th>"
+        "<th class=\"hide-narrow\">캐시 읽기</th><th>합계</th><th>%</th></tr>"
     )
 
     def tr(key: str, r: dict, tag: str = "td") -> str:
@@ -204,7 +211,7 @@ def _table(rows: list[dict], first: str) -> str:
     body = "".join(tr(r["key"], r) for r in rows)
     return (
         f'<div class="table-wrap"><table><thead>{head}</thead><tbody>{body}</tbody>'
-        f"<tfoot>{tr('TOTAL', t)}</tfoot></table></div>"
+        f"<tfoot>{tr('합계', t)}</tfoot></table></div>"
     )
 
 
@@ -221,18 +228,18 @@ def _results(result: ScanResult, commits: list[Commit], days: list[dict], since,
         out.append(
             '<div class="row"><div class="head">'
             f'<span class="name">{escape(r["key"])}</span>'
-            f'<span class="num">{compact(r["tokens"])} tokens · {r["commits"]} commits</span></div>'
+            f'<span class="num">{compact(r["tokens"])} 토큰 · 커밋 {r["commits"]}개</span></div>'
             '<div class="pair">'
-            f'<div><div class="cap">tokens</div>{_bar(d, tok_scale, f"rt{i}")}</div>'
-            f'<div><div class="cap">commits</div>'
-            f'{_bar(r, com_scale, f"rc{i}", series, "commits", "commits")}</div>'
+            f'<div><div class="cap">토큰</div>{_bar(d, tok_scale, f"rt{i}")}</div>'
+            f'<div><div class="cap">커밋</div>'
+            f'{_bar(r, com_scale, f"rc{i}", series, "commits", "커밋")}</div>'
             "</div></div>"
         )
     lines = total["lines_added"] + total["lines_deleted"]
     per_build = total["tokens_per_build_commit"]
     per_lines = total["tokens_per_1k_lines"]
     kinds = "".join(
-        f"<tr><td>{label}</td><td>{total[k]:,}</td><td>{pct(total[k], total['commits'])}</td></tr>"
+        f"<tr><td>{escape(label)}</td><td>{total[k]:,}</td><td>{pct(total[k], total['commits'])}</td></tr>"
         for k, label, _ in series
     )
     day_rows = "".join(
@@ -243,25 +250,25 @@ def _results(result: ScanResult, commits: list[Commit], days: list[dict], since,
         for r in rows
     )
     return f"""
-<section class="card"><h2>Results — git commits</h2>
-<p class="sub">Commits in the same days (all branches and tags). Kind comes from the subject prefix only.
-Tokens and commits have separate scales.</p>
+<section class="card" id="results"><h2>결과 — git 커밋</h2>
+<p class="sub">같은 날의 커밋(모든 브랜치·태그). 종류는 제목 앞부분 규칙으로만 나눈다(<code>ccusage-lens kind list</code>).
+토큰과 커밋은 눈금이 따로다.</p>
 <div class="tiles">
-<div class="tile"><div class="label">Commits</div><div class="value">{total["commits"]:,}</div>
-<div class="note">{total.get(BUILD, 0)} {escape(dict((k, l) for k, l, _ in series).get(BUILD, BUILD))} · +{total["lines_added"]:,} / −{total["lines_deleted"]:,} lines</div></div>
-<div class="tile"><div class="label">Tokens per build commit</div>
-<div class="value">{compact(per_build) if per_build else "-"}</div><div class="note">build = subject starts with [T..]</div></div>
-<div class="tile"><div class="label">Tokens per 1k changed lines</div>
+<div class="tile"><div class="label">커밋</div><div class="value">{total["commits"]:,}</div>
+<div class="note">{total.get(BUILD, 0)} {escape(dict((k, l) for k, l, _ in series).get(BUILD, BUILD))} · +{total["lines_added"]:,} / −{total["lines_deleted"]:,}줄</div></div>
+<div class="tile"><div class="label">만들기 커밋 1개당 토큰</div>
+<div class="value">{compact(per_build) if per_build else "-"}</div><div class="note">종류가 build(만들기)인 커밋으로 나눔</div></div>
+<div class="tile"><div class="label">바뀐 줄 1천 줄당 토큰</div>
 <div class="value">{compact(per_lines) if per_lines else "-"}</div>
-<div class="note">{lines:,} lines added + deleted (big deletions lower this)</div></div>
+<div class="note">더한+뺀 줄 {lines:,} (큰 삭제가 있으면 낮아짐)</div></div>
 </div>
 {_legend()}{_legend(series)}<div class="rows">{"".join(out)}</div></section>
-<section class="card"><h2>Table — commits by kind</h2><div class="table-wrap"><table>
-<thead><tr><th>kind</th><th>commits</th><th>%</th></tr></thead><tbody>{kinds}</tbody>
-<tfoot><tr><td>TOTAL</td><td>{total["commits"]:,}</td><td>100.0%</td></tr></tfoot></table></div></section>
-<section class="card"><h2>Table — tokens and commits by day</h2><div class="table-wrap"><table>
-<thead><tr><th>day</th><th>tokens</th><th>commits</th><th>build</th><th class="hide-narrow">+lines</th>
-<th class="hide-narrow">−lines</th><th>tok/build</th></tr></thead><tbody>{day_rows}</tbody></table></div></section>"""
+<section class="card"><h2>표 — 종류별 커밋</h2><div class="table-wrap"><table>
+<thead><tr><th>종류</th><th>커밋</th><th>%</th></tr></thead><tbody>{kinds}</tbody>
+<tfoot><tr><td>합계</td><td>{total["commits"]:,}</td><td>100.0%</td></tr></tfoot></table></div></section>
+<section class="card"><h2>표 — 날짜별 토큰과 커밋</h2><div class="table-wrap"><table>
+<thead><tr><th>날짜</th><th>토큰</th><th>커밋</th><th>만들기</th><th class="hide-narrow">+줄</th>
+<th class="hide-narrow">−줄</th><th>만들기 1개당</th></tr></thead><tbody>{day_rows}</tbody></table></div></section>"""
 
 
 AGENT_COLORS = ("--s1", "--k3", "--s3", "--s4", "--k1", "--k4")
@@ -293,7 +300,7 @@ def _versions(rows: list[dict]) -> str:
         kinds = ""
         if c and c["commits"]:
             krow = {"key": r["name"], **{k: 0 for k, _, _ in kseries}, **c}
-            kinds = f'<div><div class="cap">커밋 종류 ({c["commits"]}개)</div>{_bar(krow, c["commits"], f"vk{i}", kseries, "commits", "commits")}</div>'
+            kinds = f'<div><div class="cap">커밋 종류 ({c["commits"]}개)</div>{_bar(krow, c["commits"], f"vk{i}", kseries, "commits", "커밋")}</div>'
         period = f'{r["since"] or r["first_day"] or "…"} ~ {r["until"] or r["last_day"] or "…"}'
         per_build = r.get("tokens_per_build_commit")
         out.append(
@@ -317,9 +324,15 @@ def _versions(rows: list[dict]) -> str:
 <section class="card" id="versions"><h2>방법론 버전 비교</h2>
 <p class="sub">버전마다 토큰이 어느 에이전트로 갔고, 그동안 어떤 커밋이 나왔나. 막대는 버전마다 100%.</p>
 {_legend(series)}{_legend(kseries)}<div class="rows">{"".join(out)}</div>
-<div class="table-wrap"><table><thead><tr><th>버전</th><th>일한 날</th><th>토큰</th>
+<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>버전</th><th>일한 날</th><th>토큰</th>
 <th class="hide-narrow">하루 평균</th><th>하위 에이전트</th><th>커밋</th><th class="hide-narrow">만들기</th>
 <th>만들기 1개당 토큰</th></tr></thead><tbody>{"".join(table)}</tbody></table></div></section>"""
+
+
+def _menu(items: list[tuple[str, str]]) -> str:
+    """위쪽 메뉴: 칸으로 건너뛰는 링크. 있는 칸만 보인다."""
+    links = "".join(f'<a href="#{i}">{escape(label)}</a>' for i, label in items)
+    return f'<nav class="menu" aria-label="칸 메뉴">{links}</nav>'
 
 
 def render(
@@ -339,45 +352,51 @@ def render(
     first_day = days[0]["key"] if days else "-"
     last_day = days[-1]["key"] if days else "-"
     period = f"{since or first_day} – {until or last_day}"
-    scope = f"project contains “{escape(project)}”" if project else "all projects"
+    scope = f"프로젝트 이름에 “{escape(project)}” 포함" if project else "모든 프로젝트"
     s = result.stats
     gen = (generated or datetime.now().astimezone()).strftime("%Y-%m-%d %H:%M")
 
     if result.records:
         charts = f"""
-<section class="card"><h2>By agent</h2>
-<p class="sub">Each bar stacks the four token kinds. "main" is work outside subagents. Hover a segment for its number.</p>
+<section class="card" id="agents"><h2>에이전트별</h2>
+<p class="sub">막대마다 토큰 네 종류를 쌓았다. "main"은 하위 에이전트 밖(메인 대화)의 일. 칸에 마우스를 올리면 숫자가 나온다.</p>
 {_legend()}{_bars(_fold(agents, MAX_AGENT_ROWS), "a", grand)}</section>
-<section class="card"><h2>By day</h2>
-<p class="sub">Local dates.</p>
+<section class="card" id="days"><h2>날짜별</h2>
+<p class="sub">이 PC 시간대 날짜.</p>
 {_legend()}{_bars(days, "d", grand)}</section>
-<section class="card"><h2>Table — by agent</h2>{_table(agents, "agent")}</section>
-<section class="card"><h2>Table — by day</h2>{_table(days, "day")}</section>"""
+<section class="card" id="tables"><h2>표 — 에이전트별</h2>{_table(agents, "에이전트")}</section>
+<section class="card"><h2>표 — 날짜별</h2>{_table(days, "날짜")}</section>"""
     else:
-        charts = '<section class="card"><p>No usage found for this filter.</p></section>'
+        charts = '<section class="card"><p>이 조건에 맞는 사용 기록이 없다.</p></section>'
     if commits is not None:
         charts += _results(result, commits, days, since, until)
     if versions:
         charts = _versions(versions) + charts
+    menu = [("summary", "요약")]
+    menu += [("versions", "버전 비교")] if versions else []
+    menu += [("agents", "에이전트"), ("days", "날짜")] if result.records else []
+    menu += [("results", "결과")] if commits is not None else []
+    menu += [("tables", "표")] if result.records else []
 
     return f"""<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
+<html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claude Code usage</title>
+<title>Claude Code 사용량</title>
 <style>{CSS}</style></head>
 <body><main>
-<h1>Claude Code usage</h1>
-<p class="sub">{escape(period)} · {scope} · generated {gen}</p>
-<div class="tiles">
-<div class="tile"><div class="label">Total tokens</div><div class="value">{compact(grand)}</div>
-<div class="note">{grand:,} · {t["messages"]:,} responses</div></div>
-<div class="tile"><div class="label">Subagent share</div><div class="value">{pct(sub, grand)}</div>
-<div class="note">{sub:,} tokens outside main</div></div>
-<div class="tile"><div class="label">Cache read share</div><div class="value">{pct(t["cache_read_input_tokens"], grand)}</div>
-<div class="note">{t["cache_read_input_tokens"]:,} tokens</div></div>
+<h1>Claude Code 사용량</h1>
+<p class="sub">{escape(period)} · {scope} · 만든 때 {gen}</p>
+{_menu(menu)}
+<div class="tiles" id="summary">
+<div class="tile"><div class="label">총 토큰</div><div class="value">{compact(grand)}</div>
+<div class="note">{grand:,} · 응답 {t["messages"]:,}개</div></div>
+<div class="tile"><div class="label">하위 에이전트 몫</div><div class="value">{pct(sub, grand)}</div>
+<div class="note">main 밖 {sub:,} 토큰</div></div>
+<div class="tile"><div class="label">캐시 읽기 몫</div><div class="value">{pct(t["cache_read_input_tokens"], grand)}</div>
+<div class="note">{t["cache_read_input_tokens"]:,} 토큰</div></div>
 </div>
 {charts}
-<p class="foot">files {s.files} · lines {s.lines:,} · broken lines skipped {s.broken_lines} ·
-duplicate message.id skipped {s.duplicate_lines:,}. Numbers only — no message text is included.</p>
+<p class="foot">파일 {s.files} · 줄 {s.lines:,} · 건너뛴 깨진 줄 {s.broken_lines} ·
+같은 message.id라 건너뛴 줄 {s.duplicate_lines:,}. 숫자만 담았다 — 대화 본문은 넣지 않는다.</p>
 </main></body></html>
 """

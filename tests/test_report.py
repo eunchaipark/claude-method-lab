@@ -20,12 +20,12 @@ def make_report(tmp_path, *args, root=FIX):
 def test_numbers_in_report(tmp_path):
     html = make_report(tmp_path)
     assert "26,677" in html  # 총 토큰(1단계 JSON 합과 같음)
-    assert "7,780 tokens outside main" in html  # 26,677 - main(11,120 + 7,777)
+    assert "main 밖 7,780 토큰" in html  # 26,677 - main(11,120 + 7,777)
     # 에이전트 표의 한 줄: reviewer 5,555
     assert re.search(r"<td>reviewer</td>.*?<td>5,555</td>", html)
     # 날짜 표의 한 줄
     assert re.search(r"<td>2026-11-27</td>.*?<td>7,777</td>", html)
-    assert "Cache read share" in html
+    assert "캐시 읽기 몫" in html
 
 
 def test_tile_shares_match_numbers(tmp_path):
@@ -73,7 +73,7 @@ def test_empty_folder_report(tmp_path):
     empty = tmp_path / "empty"
     empty.mkdir()
     html = make_report(tmp_path, root=empty)
-    assert "No usage found" in html
+    assert "사용 기록이 없다" in html
 
 
 def test_report_missing_folder(tmp_path):

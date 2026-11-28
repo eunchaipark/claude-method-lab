@@ -150,7 +150,7 @@ def test_report_results_section(repo, tmp_path):
     out = tmp_path / "r.html"
     assert main(["report", "--root", str(FIX), "--repo", str(repo), "--out", str(out)]) == 0
     html = out.read_text(encoding="utf-8")
-    assert "Results — git commits" in html
+    assert "결과 — git 커밋" in html
     assert "<td>만들기</td><td>2</td>" in html
     assert "SECRET" not in html and "board" not in html and "a.txt" not in html
 
@@ -158,4 +158,4 @@ def test_report_results_section(repo, tmp_path):
 def test_report_without_repo_skips_section(tmp_path):
     out = tmp_path / "r.html"
     assert main(["report", "--root", str(FIX), "--out", str(out)]) == 0
-    assert "Results — git commits" not in out.read_text(encoding="utf-8")
+    assert "결과 — git 커밋" not in out.read_text(encoding="utf-8")
