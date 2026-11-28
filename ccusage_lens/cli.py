@@ -102,6 +102,9 @@ def parse_report_args(argv: list[str]) -> argparse.Namespace:
     )
     _common(p)
     p.add_argument("--out", type=Path, default=None, help="output file (default ~/ccusage-lens-report.html)")
+    p.add_argument("--repo", type=Path, default=None,
+                   help="git folder for the results section (default: guessed from the records)")
+    p.add_argument("--no-commits", action="store_true", help="leave out the git results section")
     return p.parse_args(argv)
 
 
@@ -114,13 +117,114 @@ def report_main(argv: list[str]) -> int:
         print(f"not a folder: {root}", file=sys.stderr)
         return 2
     result = scan(root, since=args.since, until=args.until, project=args.project)
+    commits = None
+    if not args.no_commits:
+        from .outcome import guess_repo
+
+        repo = args.repo or guess_repo(result)
+        if repo is None:
+            print("no results section: cannot tell which git folder (pass --repo)", file=sys.stderr)
+        else:
+            commits = load_commits(repo)
+            if commits is None and args.repo:
+                return 2
     out = args.out or default_report_path()
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(
-        render(result, since=args.since, until=args.until, project=args.project),
+        render(result, since=args.since, until=args.until, project=args.project, commits=commits),
         encoding="utf-8",
     )
     print(f"wrote {out}")
+    return 0
+
+
+def resolve_repo(arg: Path | None, result: ScanResult) -> Path | None:
+    from .outcome import guess_repo
+
+    repo = arg or guess_repo(result)
+    if repo is None:
+        print("cannot tell which git folder: pass --repo <folder>", file=sys.stderr)
+    return repo
+
+
+def load_commits(repo: Path):
+    from .gitlog import GitError, read_commits
+
+    try:
+        return read_commits(repo)
+    except GitError as e:
+        print(str(e), file=sys.stderr)
+        return None
+
+
+def _fmt(v: int | None) -> str:
+    if v is None:
+        return "-"
+    for size, unit in ((1_000_000_000, "B"), (1_000_000, "M"), (1_000, "K")):
+        if v >= size:
+            return f"{v / size:.1f}{unit}"
+    return f"{v:,}"
+
+
+def commits_table(rows: list[dict], total: dict, by: str) -> str:
+    from .gitlog import KINDS
+
+    head = [by, "tokens", "commits", *KINDS, "+lines", "-lines", "tok/build", "tok/1k lines"]
+
+    def line(key: str, r: dict) -> list[str]:
+        return [
+            key, _fmt(r["tokens"]), str(r["commits"]), *(str(r[k]) for k in KINDS),
+            f"{r['lines_added']:,}", f"{r['lines_deleted']:,}",
+            _fmt(r["tokens_per_build_commit"]), _fmt(r["tokens_per_1k_lines"]),
+        ]
+
+    body = [line(r["key"], r) for r in rows]
+    foot = line("TOTAL", total)
+    widths = [max(len(c[i]) for c in [head, *body, foot]) for i in range(len(head))]
+
+    def fmt(cells: list[str]) -> str:
+        return "  ".join(c.ljust(w) if i == 0 else c.rjust(w) for i, (c, w) in enumerate(zip(cells, widths)))
+
+    sep = "  ".join("-" * w for w in widths)
+    note = (
+        "\nkinds by subject prefix: build [T..], cleanup [총괄], docs [문서]/[기록], design [설계]."
+        "\ntok/build = tokens per build commit; tok/1k lines = tokens per 1,000 changed lines (added+deleted)."
+    )
+    if by == "session":
+        note += "\nsession = the session with a response within 60 min before the commit (approximate)."
+    return "\n".join([fmt(head), sep, *(fmt(b) for b in body), sep, fmt(foot)]) + note
+
+
+def parse_commits_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(
+        prog="ccusage_lens commits",
+        description="Tokens next to git commits (count, changed lines, kind by subject prefix).",
+    )
+    _common(p)
+    p.add_argument("--repo", type=Path, default=None, help="git folder (default: guessed from the records)")
+    p.add_argument("--by", choices=("day", "session"), default="day")
+    p.add_argument("--json", action="store_true", help="print numbers-only JSON")
+    return p.parse_args(argv)
+
+
+def commits_main(argv: list[str]) -> int:
+    from .outcome import join
+
+    args = parse_commits_args(argv)
+    root = args.root or default_root()
+    if not root.is_dir():
+        print(f"not a folder: {root}", file=sys.stderr)
+        return 2
+    result = scan(root, since=args.since, until=args.until, project=args.project)
+    repo = resolve_repo(args.repo, result)
+    commits = load_commits(repo) if repo else None
+    if commits is None:
+        return 2
+    rows, total = join(result.records, commits, args.by, args.since, args.until)
+    if args.json:
+        print(json.dumps({"by": args.by, "rows": rows, "total": total}, ensure_ascii=False, indent=2))
+    else:
+        print(commits_table(rows, total, args.by))
     return 0
 
 
@@ -128,6 +232,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     if argv[:1] == ["report"]:
         return report_main(argv[1:])
+    if argv[:1] == ["commits"]:
+        return commits_main(argv[1:])
     args = parse_args(argv)
     root = args.root or default_root()
     if not root.is_dir():

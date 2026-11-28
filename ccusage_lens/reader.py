@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -36,6 +36,7 @@ class Record:
     day: str  # 로컬 날짜 YYYY-MM-DD, 시각이 없으면 "unknown"
     agent: str
     tokens: tuple[int, int, int, int]
+    ts: datetime | None = None  # 로컬 시각 (커밋과 잇는 데 씀)
 
 
 @dataclass
@@ -54,12 +55,15 @@ class _Pending:
     day: str
     agent_id: str | None  # 하위 에이전트 파일이면 그 agentId
     tokens: tuple[int, int, int, int]
+    ts: datetime | None
 
 
 @dataclass
 class ScanResult:
     records: list[Record] = field(default_factory=list)
     stats: Stats = field(default_factory=Stats)
+    # 프로젝트별 작업 폴더(cwd) 횟수. git 저장소를 찾는 데만 쓰고 출력하지 않는다.
+    cwds: dict[str, Counter] = field(default_factory=dict)
 
 
 def default_root() -> Path:
@@ -67,16 +71,21 @@ def default_root() -> Path:
     return (Path(base) if base else Path.home() / ".claude") / "projects"
 
 
-def local_day(ts: object) -> str:
+def local_time(ts: object) -> datetime | None:
     if not isinstance(ts, str) or not ts:
-        return "unknown"
+        return None
     try:
         dt = datetime.fromisoformat(ts)
     except ValueError:
-        return "unknown"
+        return None
     if dt.tzinfo is None:  # 기록 시각은 UTC로 적힌다
         dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone().date().isoformat()
+    return dt.astimezone()
+
+
+def local_day(ts: object) -> str:
+    dt = local_time(ts)
+    return dt.date().isoformat() if dt else "unknown"
 
 
 def _int(v: object) -> int:
@@ -151,6 +160,9 @@ def scan(
                     usage = msg.get("usage")
                     usage = usage if isinstance(usage, dict) else {}
                     tokens = tuple(_int(usage.get(k)) for k in TOKEN_FIELDS)
+                    cwd = obj.get("cwd")
+                    if isinstance(cwd, str) and cwd:
+                        result.cwds.setdefault(proj, Counter())[cwd] += 1
                     agent_id = sub_id
                     if agent_id is None and obj.get("isSidechain") is True:
                         aid = obj.get("agentId")
@@ -162,6 +174,7 @@ def scan(
                             day=local_day(obj.get("timestamp")),
                             agent_id=agent_id,
                             tokens=tokens,  # type: ignore[arg-type]
+                            ts=local_time(obj.get("timestamp")),
                         )
                     )
                 elif kind == "user":
@@ -181,6 +194,7 @@ def scan(
                 day=p.day,
                 agent=_agent_label(p.agent_id, tool_type, agent_tool, meta_type),
                 tokens=p.tokens,
+                ts=p.ts,
             )
         )
     return result

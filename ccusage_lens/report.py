@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from html import escape
 
+from .gitlog import Commit
+from .outcome import join
 from .reader import MAIN_AGENT, ScanResult, group, totals
 
 # 쌓는 순서 = 범례 순서. 가장 큰 캐시 읽기를 바닥(왼쪽)에 둔다.
@@ -17,6 +19,14 @@ SERIES = (
     ("output_tokens", "Output", "--s3"),
     ("input_tokens", "Input", "--s4"),
 )
+# 커밋 종류(제목 접두어). 토큰과 다른 색 칸(5~8번)과 회색 "그 밖".
+KIND_SERIES = (
+    ("build", "Build [T..]", "--k1"),
+    ("cleanup", "Cleanup [총괄]", "--k2"),
+    ("docs", "Docs [문서]·[기록]", "--k3"),
+    ("design", "Design [설계]", "--k4"),
+    ("other", "Other", "--k5"),
+)
 MAX_AGENT_ROWS = 12
 
 CSS = """
@@ -25,6 +35,7 @@ CSS = """
   --bg: #fcfcfb; --card: #ffffff; --ink: #0b0b0b; --ink2: #52514e; --muted: #6f6d68;
   --grid: #e1e0d9; --ring: rgba(11,11,11,0.10); --track: #f0efec;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --k1: #e87ba4; --k2: #008300; --k3: #6250d6; --k4: #e34948; --k5: #898781;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -32,6 +43,7 @@ CSS = """
     --bg: #1a1a19; --card: #222220; --ink: #f0efec; --ink2: #c3c2b7; --muted: #a09f98;
     --grid: #2c2c2a; --ring: rgba(255,255,255,0.10); --track: #2c2c2a;
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --k1: #d55181; --k2: #0ca30c; --k3: #9085e9; --k4: #e66767; --k5: #898781;
   }
 }
 :root[data-theme="dark"] {
@@ -39,6 +51,7 @@ CSS = """
   --bg: #1a1a19; --card: #222220; --ink: #f0efec; --ink2: #c3c2b7; --muted: #a09f98;
   --grid: #2c2c2a; --ring: rgba(255,255,255,0.10); --track: #2c2c2a;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+  --k1: #d55181; --k2: #0ca30c; --k3: #9085e9; --k4: #e66767; --k5: #898781;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink);
@@ -66,6 +79,9 @@ h2 { font-size: 17px; margin: 0 0 4px; }
 .row svg { display: block; width: 100%; height: 14px; overflow: visible; }
 .row rect.seg:hover { opacity: 0.8; }
 .rows:hover .row:not(:hover) { opacity: 0.55; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.pair .cap { color: var(--muted); font-size: 11px; }
+@media (max-width: 560px) { .pair { grid-template-columns: 1fr; } }
 .table-wrap { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
@@ -92,14 +108,16 @@ def pct(part: int, whole: int) -> str:
     return f"{100 * part / whole:.1f}%" if whole else "-"
 
 
-def _bar(row: dict, scale: int, clip_id: str) -> str:
-    """한 줄 막대: 네 토큰을 쌓은 SVG. x·폭은 %로 써서 화면 폭에 맞게 늘고 준다."""
-    total = row["total"]
+def _bar(
+    row: dict, scale: int, clip_id: str, series=SERIES, total_key: str = "total", unit: str = "tokens"
+) -> str:
+    """한 줄 막대: 종류별로 쌓은 SVG. x·폭은 %로 써서 화면 폭에 맞게 늘고 준다."""
+    total = row[total_key]
     if not total or not scale:
         return '<svg aria-hidden="true"></svg>'
     full = 100 * total / scale
     parts, gaps, x = [], [], 0.0
-    for key, label, var in SERIES:
+    for key, label, var in series:
         v = row[key]
         if not v:
             continue
@@ -114,7 +132,7 @@ def _bar(row: dict, scale: int, clip_id: str) -> str:
             gaps.append(f'<rect x="{x:.4f}%" y="0" width="2" height="14" fill="var(--card)" '
                         'transform="translate(-1 0)"/>')
     return (
-        f'<svg role="img" aria-label="{escape(row["key"])}: {total:,} tokens">'
+        f'<svg role="img" aria-label="{escape(row["key"])}: {total:,} {unit}">'
         f'<defs><clipPath id="{clip_id}"><rect x="0" y="0" width="{full:.4f}%" height="14" rx="4"/>'
         f"</clipPath></defs>"
         f'<rect x="0" y="0" width="100%" height="14" rx="4" fill="var(--track)"/>'
@@ -135,10 +153,10 @@ def _bars(rows: list[dict], prefix: str, grand: int) -> str:
     return f'<div class="rows">{"".join(out)}</div>'
 
 
-def _legend() -> str:
+def _legend(series=SERIES) -> str:
     items = "".join(
         f'<li><span class="sw" style="background:var({var})"></span>{label}</li>'
-        for _, label, var in SERIES
+        for _, label, var in series
     )
     return f'<ul class="legend">{items}</ul>'
 
@@ -176,12 +194,68 @@ def _table(rows: list[dict], first: str) -> str:
     )
 
 
+def _results(result: ScanResult, commits: list[Commit], days: list[dict], since, until) -> str:
+    """결과 칸: 날짜별 토큰 막대와 커밋 막대를 나란히(축은 따로), 종류별 표."""
+    rows, total = join(result.records, commits, "day", since, until)
+    tok_by_day = {d["key"]: d for d in days}
+    tok_scale = max((d["total"] for d in days), default=0)
+    com_scale = max((r["commits"] for r in rows), default=0)
+    out = []
+    for i, r in enumerate(rows):
+        d = tok_by_day.get(r["key"], {"key": r["key"], "total": 0})
+        out.append(
+            '<div class="row"><div class="head">'
+            f'<span class="name">{escape(r["key"])}</span>'
+            f'<span class="num">{compact(r["tokens"])} tokens · {r["commits"]} commits</span></div>'
+            '<div class="pair">'
+            f'<div><div class="cap">tokens</div>{_bar(d, tok_scale, f"rt{i}")}</div>'
+            f'<div><div class="cap">commits</div>'
+            f'{_bar(r, com_scale, f"rc{i}", KIND_SERIES, "commits", "commits")}</div>'
+            "</div></div>"
+        )
+    lines = total["lines_added"] + total["lines_deleted"]
+    per_build = total["tokens_per_build_commit"]
+    per_lines = total["tokens_per_1k_lines"]
+    kinds = "".join(
+        f"<tr><td>{label}</td><td>{total[k]:,}</td><td>{pct(total[k], total['commits'])}</td></tr>"
+        for k, label, _ in KIND_SERIES
+    )
+    day_rows = "".join(
+        f"<tr><td>{escape(r['key'])}</td><td>{r['tokens']:,}</td><td>{r['commits']}</td>"
+        f"<td>{r['build']}</td><td class=\"hide-narrow\">{r['lines_added']:,}</td>"
+        f"<td class=\"hide-narrow\">{r['lines_deleted']:,}</td>"
+        f"<td>{compact(r['tokens_per_build_commit']) if r['tokens_per_build_commit'] else '-'}</td></tr>"
+        for r in rows
+    )
+    return f"""
+<section class="card"><h2>Results — git commits</h2>
+<p class="sub">Commits in the same days (all branches and tags). Kind comes from the subject prefix only.
+Tokens and commits have separate scales.</p>
+<div class="tiles">
+<div class="tile"><div class="label">Commits</div><div class="value">{total["commits"]:,}</div>
+<div class="note">{total["build"]} build · +{total["lines_added"]:,} / −{total["lines_deleted"]:,} lines</div></div>
+<div class="tile"><div class="label">Tokens per build commit</div>
+<div class="value">{compact(per_build) if per_build else "-"}</div><div class="note">build = subject starts with [T..]</div></div>
+<div class="tile"><div class="label">Tokens per 1k changed lines</div>
+<div class="value">{compact(per_lines) if per_lines else "-"}</div>
+<div class="note">{lines:,} lines added + deleted (big deletions lower this)</div></div>
+</div>
+{_legend()}{_legend(KIND_SERIES)}<div class="rows">{"".join(out)}</div></section>
+<section class="card"><h2>Table — commits by kind</h2><div class="table-wrap"><table>
+<thead><tr><th>kind</th><th>commits</th><th>%</th></tr></thead><tbody>{kinds}</tbody>
+<tfoot><tr><td>TOTAL</td><td>{total["commits"]:,}</td><td>100.0%</td></tr></tfoot></table></div></section>
+<section class="card"><h2>Table — tokens and commits by day</h2><div class="table-wrap"><table>
+<thead><tr><th>day</th><th>tokens</th><th>commits</th><th>build</th><th class="hide-narrow">+lines</th>
+<th class="hide-narrow">−lines</th><th>tok/build</th></tr></thead><tbody>{day_rows}</tbody></table></div></section>"""
+
+
 def render(
     result: ScanResult,
     since: date | None = None,
     until: date | None = None,
     project: str | None = None,
     generated: datetime | None = None,
+    commits: list[Commit] | None = None,
 ) -> str:
     agents = group(result.records, "agent")
     days = group(result.records, "day")
@@ -207,6 +281,8 @@ def render(
 <section class="card"><h2>Table — by day</h2>{_table(days, "day")}</section>"""
     else:
         charts = '<section class="card"><p>No usage found for this filter.</p></section>'
+    if commits is not None:
+        charts += _results(result, commits, days, since, until)
 
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
