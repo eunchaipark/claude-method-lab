@@ -49,7 +49,13 @@ def test_parse_target():
 
 def test_read_criteria_from_v4_doc():
     rows = retro.read_criteria(DOCS / "v4.md")
-    assert [r["name"] for r in rows] == ["총괄 세션 몫", "하루 토큰", "만들기 커밋 1개당 토큰"]
+    assert [r["name"] for r in rows] == [
+        "정확성: 다시 손댄 비율", "정확성: 첫 push 초록 비율", "속도: 요청 하나 걸린 시간",
+        "토큰: 만들기 커밋 1개당 토큰", "토큰: 총괄 세션 몫", "토큰: 하루 토큰",
+    ]
+    # 세 축 이름 앞붙이를 달아도 토큰 줄은 제 지표로, 아직 없는 속도·정확성 줄은 지표 없음으로 간다
+    metrics = [retro._criterion_metric(r["name"], list(retro.DEFAULT_CRITERIA)) for r in rows]
+    assert metrics == [None, None, None, "tokens_per_build_commit", "long_main_share", "tokens_per_day"]
     assert retro.read_criteria(DOCS / "v3.md") == []  # v3에는 표가 없다
     assert retro.read_criteria(DOCS / "nope.md") == []
 
