@@ -6,6 +6,9 @@ message.id·프로젝트 폴더 이름·세션 id·날짜·시각·에이전트 
 그리고 커밋 저장소를 짐작하는 데 쓰는 작업 폴더(cwd) 횟수. 대화 본문·도구 결과는 넣지 않는다.
 
 DB 위치는 저장소 밖 ~/.ccusage-lens/usage.db (CCUSAGE_LENS_HOME으로 바꿈).
+
+날짜(day)는 이 PC 시간대 날짜다. 다른 시간대로 돈 ingest(예: TZ 없는 Docker 컨테이너는 UTC)가 넣은
+행이 섞여도 ingest가 매번 시각(ts)에서 지금 시간대 날짜를 다시 계산해 맞춘다. 행은 지우지 않는다.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
 from pathlib import Path
 
 from .kinds import lens_home
@@ -73,8 +76,19 @@ def _key(r: Record) -> str:
     return "noid:" + hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
-def ingest(root: Path, path: Path | None = None, project: str | None = None) -> dict:
-    """기록 폴더를 읽어 DB에 넣는다. 돌려주는 값: 읽은 응답 수, 새로 들어간 수, DB에 든 수."""
+def fix_days(con: sqlite3.Connection, tz: tzinfo | None = None) -> int:
+    """시각(ts)이 있는 행의 day를 tz(기본: 이 PC 시간대) 날짜로 다시 맞춘다. 바꾼 행 수를 돌려준다."""
+    changed = []
+    for mid, day, ts in con.execute("SELECT message_id, day, ts FROM usage WHERE ts IS NOT NULL"):
+        right = datetime.fromisoformat(ts).astimezone(tz).date().isoformat()
+        if right != day:
+            changed.append((right, mid))
+    con.executemany("UPDATE usage SET day = ? WHERE message_id = ?", changed)
+    return len(changed)
+
+
+def ingest(root: Path, path: Path | None = None, project: str | None = None, tz: tzinfo | None = None) -> dict:
+    """기록 폴더를 읽어 DB에 넣는다. 돌려주는 값: 읽은 응답 수, 새로 들어간 수, DB에 든 수, 날짜를 고친 수."""
     result = scan(root, project=project)
     con = connect(path)
     with con:
@@ -93,13 +107,14 @@ def ingest(root: Path, path: Path | None = None, project: str | None = None) -> 
                 [(proj, cwd, n) for cwd, n in counter.items()],
             )
         after = con.execute("SELECT COUNT(*) FROM usage").fetchone()[0]
+        fixed = fix_days(con, tz)
         con.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_ingest', ?)",
             (datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"),),
         )
     con.close()
     s = result.stats
-    return {"files": s.files, "read": len(result.records), "added": after - before, "in_db": after,
+    return {"files": s.files, "read": len(result.records), "added": after - before, "in_db": after, "days_fixed": fixed,
             "broken_lines": s.broken_lines, "duplicate_lines": s.duplicate_lines}
 
 

@@ -623,7 +623,7 @@ def ingest_main(argv: list[str]) -> int:
         print(json.dumps(out, ensure_ascii=False, indent=2))
     else:
         print(f"files {out['files']}, responses read {out['read']:,}, new {out['added']:,}, "
-              f"in db {out['in_db']:,} -> {args.db or db_path()}")
+              f"in db {out['in_db']:,}, days fixed {out['days_fixed']:,} -> {args.db or db_path()}")
     return 0
 
 
@@ -654,7 +654,7 @@ def serve_main(argv: list[str]) -> int:
         root = args.root or default_root()
         if root.is_dir():
             out = ingest(root, args.db)
-            print(f"ingest: new {out['added']:,}, in db {out['in_db']:,}", file=sys.stderr)
+            print(f"ingest: new {out['added']:,}, in db {out['in_db']:,}, days fixed {out['days_fixed']:,}", file=sys.stderr)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"warning: listening on {args.host} with no login — anyone who can reach it sees your numbers",
               file=sys.stderr)

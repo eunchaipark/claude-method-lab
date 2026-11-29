@@ -57,7 +57,7 @@ Docker로 (기록 폴더는 읽기 전용으로 붙인다):
 ```
 docker compose up --build    # http://127.0.0.1:8765
 ```
-`compose.yaml`이 `~/.claude/projects`를 읽기 전용으로, `~/.ccusage-lens`를 DB·피드백 자리로 붙이고, 포트는 이 PC(127.0.0.1)에만 연다. 컨테이너 안에는 git이 없어 결과(커밋) 칸은 나오지 않는다.
+`compose.yaml`이 `~/.claude/projects`를 읽기 전용으로, `~/.ccusage-lens`를 DB·피드백 자리로 붙이고, 포트는 이 PC(127.0.0.1)에만 연다. 컨테이너 안에는 git이 없어 결과(커밋) 칸은 나오지 않는다. 날짜는 `TZ`(기본 `Asia/Seoul`) 시간대로 센다 — 다른 곳이면 `TZ=Europe/Paris docker compose up --build`처럼 띄운다. 시간대가 달랐던 때 들어간 행도 `ingest`가 매번 시각에서 날짜를 다시 맞춘다(행은 지우지 않음).
 
 ## 명령
 | 명령 | 하는 일 |

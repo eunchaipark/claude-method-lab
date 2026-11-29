@@ -3,6 +3,9 @@ services:
   lens:
     build: .
     ports: ["127.0.0.1:8765:8765"]
+    # 날짜(day)를 셀 시간대. 컨테이너 기본은 UTC라 이 PC 명령줄과 날짜가 어긋난다. 다른 곳이면 TZ=Europe/Paris처럼 바꿔 띄운다.
+    environment:
+      TZ: ${TZ:-Asia/Seoul}
     volumes:
       - ${HOME:-${USERPROFILE}}/.claude/projects:/claude-projects:ro
       - ${HOME:-${USERPROFILE}}/.ccusage-lens:/data
