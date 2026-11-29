@@ -1,6 +1,6 @@
-# ccusage-lens — Claude Code 사용량 분석기
+# claude-method-lab — Claude Code 사용량 분석기 (`ccusage-lens`)
 
-![tests](https://github.com/eunchaipark/SelfAudit/actions/workflows/test.yml/badge.svg)
+![tests](https://github.com/eunchaipark/claude-method-lab/actions/workflows/test.yml/badge.svg)
 
 내 PC의 Claude Code 대화 기록을 읽어 **토큰이 어느 에이전트에 갔고, 그동안 git 커밋이 몇 개 나왔나**를 표와 HTML 보고서로 보여 준다. 일하는 방법론을 버전으로 적어 두고 버전끼리 비교하며, 숫자를 규칙에 대 본 자동 분석과 사람이 쓴 피드백을 같은 타임라인에 쌓는다.
 
@@ -20,12 +20,12 @@
 Python 3.13과 [uv](https://docs.astral.sh/uv/)가 있으면 된다. 명령줄은 설치할 외부 패키지가 없다(표준 라이브러리만). 웹 화면만 FastAPI·uvicorn과 Node가 더 든다(아래 '웹 화면').
 
 ```
-uvx --from git+https://github.com/eunchaipark/SelfAudit ccusage-lens --demo --by agent
+uvx --from git+https://github.com/eunchaipark/claude-method-lab ccusage-lens --demo --by agent
 ```
 
 저장소를 받아서 돌릴 때:
 ```
-git clone https://github.com/eunchaipark/SelfAudit && cd SelfAudit
+git clone https://github.com/eunchaipark/claude-method-lab && cd claude-method-lab
 uv run ccusage-lens --demo --by agent        # 기록이 없어도 가짜 기록으로 표
 uv run ccusage-lens report --demo --out demo.html   # 가짜 기록으로 보고서
 uv run ccusage-lens --by agent               # 내 기록(~/.claude/projects)
