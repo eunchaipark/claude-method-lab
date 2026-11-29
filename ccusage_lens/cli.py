@@ -818,6 +818,10 @@ def main(argv: list[str] | None = None) -> int:
         return ingest_main(argv[1:])
     if argv[:1] == ["serve"]:
         return serve_main(argv[1:])
+    if argv[:1] == ["bench"]:
+        from .bench import main as bench_main
+
+        return bench_main(argv[1:])
     if argv[:1] == ["kind"]:
         return kind_main(argv[1:])
     if argv[:1] == ["feedback"]:

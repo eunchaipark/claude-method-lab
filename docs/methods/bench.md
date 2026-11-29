@@ -13,14 +13,15 @@
 - **왜 이 내용인가.** 셋 다 (1) 시작 커밋에 없는 기능이고, (2) 결과를 명령 출력·HTTP 응답으로 기계가 판정할 수 있고, (3) [할 일 목록](backlog.md)에 없다 — 버리는 브랜치에서 하므로 쓸모 있는 일을 여기에 쓰지 않는다. 셋이 서로 다른 모듈(kinds·reader/report·feedback/web)에 닿아 한 과제의 요령이 다른 과제를 돕지 않는다.
 
 ## 시작 커밋 (고정)
-- **`79cd16e`** (main, 2026-11-29 밤 — 세 축 재기 0395f6f·4db0e64가 들어간 바로 뒤). 이름표는 로컬 태그 **`bench-base-1`**로 단다(돌리는 도구를 만드는 세션이 단다).
+- **`79cd16e`** (main, 2026-11-29 밤 — 세 축 재기 0395f6f·4db0e64가 들어간 바로 뒤). 이름표는 태그 **`bench-base-1`**(b01에서 달고 GitHub에도 올림).
 - 이 커밋에는 이 파일(bench.md)도, 숨긴 받아들임 시험도 없다 — 과제를 하는 세션은 정답을 볼 수 없다.
 - 시작 커밋을 바꾸는 때: 옛 커밋이 도구 변화(uv·파이썬·의존성)로 더는 돌지 않을 때만. 그때는 `bench-base-2`를 달고, **바로 앞 버전도 새 시작 커밋에서 한 번 다시 돌려** 기준점을 다시 잡는다. 근거: 시작 커밋이 다르면 같은 과제라도 같은 일이 아니다.
 
 ## 어디서·어떻게 돌리나
 과제 하나를 한 번 하는 것을 **한 번 돌림**이라 한다. 돌림마다 아래를 그대로 한다(도구 `ccusage-lens bench run`이 할 일 — 만들기는 [할 일 b01](backlog.md)).
 
-1. **따로 복제한 폴더**에서 한다: `git clone C:\project\claude-method-lab C:\project\cml-bench\<버전>-<과제>-<n>` → `git checkout -b bench/<버전>/<과제> bench-base-1` → `git branch -D main` → `git remote remove origin`.
+1. **따로 만든 폴더**에서 한다: `git init C:\project\cml-bench\<버전>-<과제>-<n>` → 본 저장소에서 `bench-base-1` 태그 하나만 `git fetch --no-tags` → `git checkout -b bench/<버전>/<과제> bench-base-1`. main·원격·태그 뒤 커밋이 아예 없다.
+   - 처음엔 `git clone` 뒤 main·origin을 지우려 했는데, clone은 main 끝 커밋을 reflog와 객체로 남겨(bench.md·숨긴 시험이 든 커밋) 과제 세션이 `git reflog`로 찾아볼 길이 생긴다. init+fetch는 태그까지 닿는 객체만 가져온다(b01).
    - 왜 worktree가 아니라 복제인가: worktree는 같은 저장소라 `git log --all`(retro가 읽는 것)에 bench 커밋이 섞인다. 복제하면 bench 커밋이 본 저장소에 아예 없다.
    - 왜 폴더 이름이 `cml-bench`인가: 대화 기록 폴더 이름이 `C--project-cml-bench-…`가 되어, 버전을 재는 `--project SelfAudit,claude-method-lab`에 걸리지 않는다. 코드를 고치지 않고도 bench 토큰·세션이 버전 숫자에서 빠진다.
    - 원격을 지우는 이유: bench 브랜치가 GitHub에 올라갈 길을 없앤다(버리는 브랜치).
@@ -29,8 +30,19 @@
    - 허용 도구는 **모든 버전에 같게** 둔다(`Agent` 포함). 하위 에이전트를 쓸지 말지는 브리프의 '방식' 단락(버전 규칙)이 정한다 — 그것이 바꾸는 변수다.
    - 시간 상한: 작음 30분, 중간 60분. 넘으면 멈추고 그 돌림은 받아들임 실패로 적는다(속도는 상한값으로).
    - 이 폴더는 기억(auto-memory) 폴더가 달라 기억 없이 시작한다. 모든 버전이 똑같이 그렇다.
-3. 끝나면 숨긴 받아들임 시험을 복제 폴더에 넣어 돌린다(`bench/accept/test_b<N>.py`는 본 저장소에만 있다). 이어 그 폴더의 전체 시험도 돌린다.
+3. 끝나면 숨긴 받아들임 시험을 복제 폴더의 `.bench-accept/`에 넣어 돌린다(`bench/accept/test_b<N>.py`는 본 저장소에만 있다. 본 저장소의 `uv run pytest`는 `tests/`만 줍기 때문에 main에서는 돌지 않는다). 이어 그 폴더의 전체 시험(`uv run --extra web pytest -q`)도 돌린다. **받아들임 = 숨긴 시험 모두 통과 + 전체 시험 초록 + 시간 안**.
 4. 숫자를 `~/.ccusage-lens/bench.json`에 적고(숫자·이름·시각만), 아래 '결과' 표에 한 줄 더한다. 복제 폴더는 숫자를 적은 뒤 지워도 된다.
+
+### 도구 (b01)
+```
+uv run ccusage-lens bench brief --version v4 --task b1        # 넣을 브리프 전문 보기 (돌리지 않음)
+uv run ccusage-lens bench run --version v4 --task all --runs 2  # 진짜 claude -p — 토큰이 든다
+uv run ccusage-lens bench show            # 돌림별·과제별 값·앞 버전 대비 기하평균, 30% 넘게 다르면 '세 번째'
+uv run ccusage-lens bench show --md       # 아래 '결과' 표에 붙일 줄
+```
+- 숫자는 `~/.ccusage-lens/bench.json`(숫자·이름·시각만, 경로·브리프·대화 없음). 돌림 이름은 `<버전>-<과제>-<n>`, n은 이어 붙는다.
+- 바꿀 것은 환경변수로(경로를 저장소에 넣지 않으려고): `CCUSAGE_LENS_BENCH_DIR`(복제 폴더들 둘 곳, 기본 본 저장소 옆 `cml-bench`), `CCUSAGE_LENS_CLAUDE`(claude 명령, JSON 목록 — 시험은 가짜 대역), `CCUSAGE_LENS_BENCH_PYTEST`. 폴더 이름이 `SelfAudit`·`claude-method-lab`에 걸리면 돌리지 않는다(버전 숫자에 섞임).
+- `--model`을 주면 `claude -p --model`로 넘긴다. 주지 않으면 claude 기본 모델이고, 쓴 모델은 결과 JSON의 `modelUsage`에서 적는다. `--clean`은 숫자를 적은 뒤 복제 폴더를 지운다.
 
 ## 재는 법 (돌림 하나마다)
 | 축 | 재는 것 | 어디서 |
@@ -121,7 +133,7 @@
    - 피드백 순서는 `feedback list`와 같다.
 2. 웹 `GET /api/feedback.csv?version=V`: 1과 같은 바이트, `Content-Type: text/csv; charset=utf-8`. version을 빼면 모두.
 ```
-숨긴 받아들임 시험 (`CCUSAGE_LENS_HOME`을 빈 임시 폴더로, 웹은 `create_app`·TestClient):
+숨긴 받아들임 시험 (`CCUSAGE_LENS_HOME`을 빈 임시 폴더로, 웹은 `create_app`을 ASGI로 바로 부름 — TestClient는 httpx가 있어야 하는데 이 저장소 의존성에 없다):
 1. 피드백 3개(꼬리표 둘인 것, 본문에 쉼표·따옴표·줄바꿈이 든 것, 버전이 서로 다른 것)를 `feedback add`로 넣고 `feedback export` → 파이썬 `csv`로 읽어 머리가 정확히 위 6칸, 줄 3개, tags가 `a;b`, 본문이 그대로 돌아온다.
 2. `--version V` → 그 버전 줄만.
 3. `--out FILE` → 파일 바이트 = 표준 출력 바이트.
