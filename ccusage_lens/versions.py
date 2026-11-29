@@ -84,7 +84,9 @@ def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> d
         row["tokens_per_build_commit"] = c["tokens_per_build_commit"]
     from .analyze import metrics, run_rules
 
-    row["findings"] = run_rules(metrics(result, commits, v.since_date(), v.until_date()))
+    m = metrics(result, commits, v.since_date(), v.until_date())
+    row["metrics"] = {k: m[k] for k in ("start_cost_per_run", "cleanup_to_build", "subagent_runs")}
+    row["findings"] = run_rules(m)
     return row
 
 

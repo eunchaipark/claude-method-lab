@@ -529,6 +529,122 @@ def analyze_main(argv: list[str]) -> int:
     return 0
 
 
+def retro_main(argv: list[str]) -> int:
+    from . import feedback as fb
+    from . import retro
+    from .versions import Version, demo_versions, load_versions, save_versions, upsert
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens retro",
+        description="버전 회고(모델을 부르지 않음): 앞 버전 대비 칸별 몫·병목·하루 토큰·만들기 커밋 1개당 토큰, "
+        "docs/methods/<vN>.md 성공 기준 달성 여부, 처방 규칙(~/.ccusage-lens/remedies.json)이 고른 개선 후보 3개, "
+        "피드백. 기본은 docs/methods 꼴 초안을 표준출력으로.",
+    )
+    p.add_argument("version", help="버전 이름이나 앞부분(v3)")
+    p.add_argument("--root", type=Path, default=None, help="기록 폴더 (기본 ~/.claude/projects)")
+    p.add_argument("--demo", action="store_true", help="데모 버전 둘과 가짜 기록으로")
+    p.add_argument("--json", action="store_true", help="숫자만 든 JSON")
+    p.add_argument("--out", type=Path, help="초안을 이 파일에 (이미 있으면 --force 없이는 쓰지 않음)")
+    p.add_argument("--force", action="store_true", help="--out 파일이 있어도 덮어씀")
+    p.add_argument("--docs", type=Path, help="성공 기준을 읽을 docs/methods 폴더 (기본: 지금 폴더에서 찾음)")
+    p.add_argument("--polish", action="store_true", help="숫자 요약만 claude -p에 넘겨 문장을 다듬어 붙임 (토큰을 씀)")
+    p.add_argument("--adopt", type=int, metavar="N", help="개선 후보 N을 다음 버전으로: version add + NEXT.md 규칙 줄")
+    p.add_argument("--next", type=Path, default=Path("NEXT.md"), help="--adopt가 고칠 NEXT.md (기본 ./NEXT.md)")
+    p.add_argument("--yes", action="store_true", help="--adopt를 실제로 적용 (없으면 바뀔 것만 보여 줌)")
+    args = p.parse_args(argv)
+
+    versions = demo_versions() if args.demo else load_versions()
+    v = retro.pick_version(args.version, versions)
+    if v is None:
+        names = ", ".join(x.name for x in versions) or "(none)"
+        print(f"no version matches {args.version!r}. versions: {names}", file=sys.stderr)
+        return 2
+    if args.demo:
+        from .demo import demo_commits, demo_result
+
+        def result_of(x):
+            return demo_result(x.since_date(), x.until_date(), x.project)
+
+        def commits_of(res, x):
+            return demo_commits()
+
+        feedback, docs = fb.demo_feedback(), args.docs
+    else:
+        root = args.root or default_root()
+        if not root.is_dir():
+            print(f"not a folder: {root} (try --demo)", file=sys.stderr)
+            return 2
+        from .outcome import guess_repo
+
+        def result_of(x):
+            return scan(root, since=x.since_date(), until=x.until_date(), project=x.project)
+
+        def commits_of(res, x):
+            repo = Path(x.repo) if x.repo else guess_repo(res)
+            return load_commits(repo) if repo else None
+
+        feedback, docs = fb.load_feedback(), args.docs or retro.docs_dir_default()
+    r = retro.for_version(v, versions, result_of, commits_of, feedback, docs)
+
+    if args.adopt is not None:
+        next_md = args.next.read_text(encoding="utf-8") if args.next.is_file() else None
+        try:
+            plan = retro.adopt_plan(r, args.adopt, versions, next_md, date.today())
+        except ValueError as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        nv = plan["new_version"]
+        print(f"후보 {args.adopt}: {plan['candidate']['title']} — {plan['candidate']['why']}")
+        print(f"\n버전 더하기: {nv['name']}  {nv['since']} ~ …  project={nv['project'] or '(all)'}\n  note: {nv['note']}")
+        if plan["close_current"]:
+            print(f"지금 버전 끝날: {plan['close_current']['name']} until {plan['close_current']['until']}")
+        nm = plan["next_md"]
+        if nm is None:
+            print(f"\nNEXT.md 없음({args.next}) — 규칙 줄은 바꾸지 않는다.")
+        else:
+            print(f"\n{args.next} 규칙 줄\n- 전: {nm['before'] or '(규칙 줄이 없다 — 맨 위에 더함)'}\n+ 후: {nm['after']}")
+        if not args.yes:
+            print("\n(아직 바꾸지 않았다. 적용하려면 --yes를 붙여 다시)")
+            return 0
+        if args.demo:
+            print("\n(demo: 파일에 쓰지 않음)")
+            return 0
+        vs = versions
+        if plan["close_current"]:
+            vs = [Version(**{**x.__dict__, "until": plan["close_current"]["until"]}) if x.name == v.name else x
+                  for x in vs]
+        save_versions(upsert(vs, Version(name=nv["name"], since=nv["since"], project=nv["project"],
+                                         repo=v.repo, note=nv["note"])))
+        if nm is not None:
+            args.next.write_text(nm["text"], encoding="utf-8")
+        print(f"\n적용했다: version add {nv['name']}" + (f", {args.next} 규칙 줄" if nm is not None else ""))
+        return 0
+
+    polished = None
+    if args.polish:
+        polished = retro.polish(r)
+        if polished is None:
+            print("--polish: claude -p를 부르지 못했다 (claude가 PATH에 있는지). 다듬지 않은 초안을 낸다.",
+                  file=sys.stderr)
+    if args.json:
+        body = retro.public(r)
+        if polished:
+            body["polished"] = polished
+        print(json.dumps(body, ensure_ascii=False, indent=2))
+        return 0
+    text = retro.markdown(r, polished)
+    if args.out:
+        if args.out.exists() and not args.force:
+            print(f"{args.out} already exists (pass --force to overwrite, or pick another --out)", file=sys.stderr)
+            return 2
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(text, encoding="utf-8")
+        print(f"wrote {args.out}", file=sys.stderr)
+    else:
+        print(text, end="")
+    return 0
+
+
 def rule_main(argv: list[str]) -> int:
     from .analyze import METRICS, load_rules, rules_path
 
@@ -676,6 +792,8 @@ def main(argv: list[str] | None = None) -> int:
         return feedback_main(argv[1:])
     if argv[:1] == ["analyze"]:
         return analyze_main(argv[1:])
+    if argv[:1] == ["retro"]:
+        return retro_main(argv[1:])
     if argv[:1] == ["rule"]:
         return rule_main(argv[1:])
     if argv[:1] == ["report"]:

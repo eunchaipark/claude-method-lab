@@ -182,6 +182,34 @@ DEFAULT_DIAGRAMS: tuple[dict, ...] = (
             _e("FB", "U", "다음 버전", dashed=True),
         ],
     },
+    {
+        "version": "v4",
+        "title": "v4 총괄도 교대 — 총괄 세션도 요청 하나만",
+        "width": 780, "height": 600,
+        "main_rest": "step",
+        "nodes": [
+            _n("U", "사용자", "person", 330, 40, w=120, h=40),
+            _n("NEXT", "NEXT.md\n인계 한 쪽", "store", 620, 150, w=150, h=56),
+            _n("lead", "총괄 세션 · 짧게\nNEXT.md만 읽고 시작", "session", 330, 150, w=200, h=64),
+            _n("step", "단계 세션\n코드·README 직접", "session", 330, 290, w=200, h=60),
+            _n("T", "시험·Actions\n초록?", "decision", 330, 410, w=160, h=76),
+            _n("C", "요청 끝?\n문맥 40% 넘음?", "decision", 110, 290, w=170, h=80),
+            _n("P", "main push", "session", 330, 520, w=140, h=44),
+            _n("LENS", "사용량 렌즈\n문맥 % · 회고", "agent", 620, 290, w=160, h=56, shape="sub"),
+        ],
+        "edges": [
+            _e("U", "lead", "요청 하나"),
+            _e("NEXT", "lead", "읽기", dashed=True),
+            _e("lead", "step", "단계 + 짧은 브리프", offset=[-45, 0], label_at=[205, 220]),
+            _e("step", "lead", "끝: 보고", offset=[45, 0], label_at=[440, 220]),
+            _e("step", "T"),
+            _e("T", "step", "아니오", via=[[480, 410], [480, 300]]),
+            _e("T", "P", "예"),
+            _e("lead", "C"),
+            _e("C", "NEXT", "예: 고쳐 쓰고 닫음", via=[[110, 590], [700, 590], [700, 150]]),
+            _e("LENS", "C", dashed=True, via=[[620, 360], [110, 360]]),
+        ],
+    },
 )
 
 

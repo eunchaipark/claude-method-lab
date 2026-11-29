@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import asdict
 from datetime import date
 from pathlib import Path
@@ -25,6 +26,7 @@ from .structure import breakdown
 from .versions import Version, demo_versions, load_versions, summarize
 
 STATIC = Path(__file__).parent / "static"  # web/ 빌드 결과 (npm run build)
+COMMITS_TTL = 60.0  # 초: 같은 git 폴더의 커밋 목록을 다시 읽지 않는 시간
 
 
 class Source:
@@ -33,6 +35,7 @@ class Source:
     def __init__(self, db: Path | None = None, demo: bool = False, repo: Path | None = None):
         self.db, self.demo, self.repo = db, demo, repo
         self._demo_feedback = fb.demo_feedback() if demo else None
+        self._commits: dict[Path, tuple[float, list]] = {}  # git log은 한 번에 10초 넘게 걸려 잠깐 둔다
 
     def result(self, since=None, until=None, project=None) -> ScanResult:
         if self.demo:
@@ -53,10 +56,15 @@ class Source:
         path = Path(repo) if repo else self.repo or guess_repo(result)
         if path is None:
             return None
+        hit = self._commits.get(path)
+        if hit and time.monotonic() - hit[0] < COMMITS_TTL:
+            return hit[1]
         try:
-            return read_commits(path)
+            commits = read_commits(path)
         except GitError:
             return None
+        self._commits[path] = (time.monotonic(), commits)
+        return commits
 
     def versions(self) -> list[Version]:
         return demo_versions() if self.demo else load_versions()
@@ -144,6 +152,23 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
         if v is None:
             raise HTTPException(404, "no such version")
         return breakdown(v.name, src.result(v.since_date(), v.until_date(), v.project))
+
+    @app.get("/api/versions/{name}/retro")
+    def version_retro(name: str):
+        """버전 회고 (retro --json과 같은 꼴) + docs/methods 꼴 초안(markdown). 모델을 부르지 않는다."""
+        from . import retro
+
+        versions = src.versions()
+        v = next((v for v in versions if v.name == name), None)
+        if v is None:
+            raise HTTPException(404, "no such version")
+        r = retro.for_version(
+            v, versions,
+            lambda x: src.result(x.since_date(), x.until_date(), x.project),
+            lambda res, x: src.commits(res, x.repo),
+            src.feedback(), None if src.demo else retro.docs_dir_default(),
+        )
+        return {**retro.public(r), "markdown": retro.markdown(r)}
 
     @app.get("/api/kinds")
     def kinds():

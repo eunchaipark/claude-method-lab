@@ -105,6 +105,33 @@ export type Breakdown = {
   session_count: number;
 };
 
+// 버전 회고 (/api/versions/{name}/retro, retro --json과 같은 꼴 + markdown 초안)
+export type RetroVersion = { name: string; key: string; since: string | null; until: string | null; note: string; project: string | null };
+export type RetroNumber = { label: string; now: number | null; before: number | null; change: number | null; now_shown: string; before_shown: string };
+export type RetroCandidate = {
+  n: number;
+  rule: string;
+  title: string;
+  do: string;
+  why: string;
+  evidence: { metric: string; label: string; value: number; op: string; threshold: number; shown: string; threshold_shown: string };
+};
+export type RetroCriterion = { name: string; target: string; why: string; met: boolean | null; note: string; value_shown?: string; threshold_shown?: string };
+export type Retro = {
+  version: RetroVersion;
+  previous: RetroVersion | null;
+  headline: string;
+  numbers: Record<string, RetroNumber>;
+  nodes: { id: string; label: string; share: number; total: number; before: number | null; delta: number | null; hot: boolean }[];
+  hot: { id: string; label: string; share: number; total: number }[];
+  criteria: { source: string | null; rows: RetroCriterion[]; met: number; judged: number };
+  candidates: RetroCandidate[];
+  matched: number;
+  feedback: Feedback[];
+  next_name: string | null;
+  markdown: string;
+};
+
 // 화면 위 고르는 줄의 조건. 빈 값은 '제한 없음'. API의 since·until·project 인자와 같다.
 export type Filter = { since: string; until: string; project: string };
 export const NO_FILTER: Filter = { since: "", until: "", project: "" };
@@ -154,6 +181,7 @@ export const api = {
   projects: () => get<{ projects: Project[] }>("/api/projects").then((x) => x.projects),
   versions: () => get<{ versions: VersionRow[] }>("/api/versions").then((x) => x.versions),
   breakdown: (name: string) => breakdownOnce(name),
+  retro: (name: string) => get<Retro>(`/api/versions/${encodeURIComponent(name)}/retro`),
   kinds: () => get<{ kinds: Kind[] }>("/api/kinds").then((x) => x.kinds),
   feedback: () => get<{ feedback: Feedback[] }>("/api/feedback").then((x) => x.feedback),
   addFeedback: (body: { text: string; tags: string[]; version: string | null }) =>

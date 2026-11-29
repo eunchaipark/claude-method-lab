@@ -72,6 +72,7 @@ docker compose up --build    # http://127.0.0.1:8765
 | `ccusage-lens feedback add "글" --by 사용자\|claude --tag 읽기 --version 이름` | 피드백을 적는다(저장소 밖 `~/.ccusage-lens/feedback.json`). `feedback list`·`feedback remove f3`. 보고서 '피드백' 칸에 버전별 타임라인으로 나온다 |
 | `ccusage-lens analyze [--each-version] [--save]` | 숫자를 규칙에 대 보고 발견을 근거 숫자와 함께 낸다(읽기 과다·총괄 문맥·하위 에이전트 몫·에이전트 시작 비용·넘김 비용). `--save`면 Claude 피드백으로 저장(같은 것은 한 번). 규칙은 `rule list`로 보고 `~/.ccusage-lens/rules.json`으로 더하거나 바꾼다 |
 | `ccusage-lens compare` | 적어 둔 버전을 나란히: 토큰·하루 평균·하위 에이전트 몫·커밋 종류·만들기 커밋 1개당 토큰. `report`에도 '방법론 버전 비교' 칸이 들어간다 |
+| `ccusage-lens retro v3` | 버전 회고(모델을 부르지 않음): 앞 버전 대비 칸별 몫·병목·하루 토큰·만들기 커밋 1개당 토큰, `docs/methods/<vN>.md` '성공 기준' 표 달성 여부(표가 없으면 '기준 없음'), 처방 규칙이 고른 개선 후보 3개, 그 버전 피드백을 `docs/methods` 꼴 초안(Mermaid 구조 그림 포함)으로 표준출력에. `--json`, `--out 파일`(있는 파일은 `--force` 없이 안 씀), `--adopt N`(후보 N을 다음 버전으로: `version add`와 NEXT.md 규칙 줄 — 바뀔 것을 먼저 보여 주고 `--yes`로 적용), `--polish`(숫자 요약만 `claude -p`에 넘겨 문장 다듬기, 기본 끔). 처방 규칙은 `~/.ccusage-lens/remedies.json`으로 더하거나 바꾼다. 웹 '구조와 병목'의 "회고" 단추도 같은 것 |
 | `ccusage-lens ingest` | 기록의 숫자만 SQLite(`~/.ccusage-lens/usage.db`)에 쌓는다. 다시 돌려도 중복 없음. `--db`로 위치를 바꿈 |
 | `ccusage-lens serve` | 웹 화면과 API (`--extra web` 필요). 기본 `127.0.0.1:8765`, `--demo`, `--no-ingest`, `--repo` |
 | `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |

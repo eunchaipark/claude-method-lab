@@ -27,7 +27,7 @@ def test_defaults_without_file():
     assert not structure_path().exists()
     st = load_structure()
     assert st["hot_share"] == 0.2
-    assert [d["version"] for d in st["diagrams"]] == ["v1", "v2", "v3"]
+    assert [d["version"] for d in st["diagrams"]] == ["v1", "v2", "v3", "v4"]
     rules = st["agents"]
     want = {
         "main": "lead", "lane-bench": "lane", "lane-run": "lane", "design": "design", "spec-editor": "doc",

@@ -5,5 +5,6 @@
 **/__pycache__
 **/node_modules
 ccusage_lens/static
-docs
+docs/*
+!docs/methods
 tests

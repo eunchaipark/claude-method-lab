@@ -16,6 +16,8 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
     CCUSAGE_LENS_HOME=/data PATH="/app/.venv/bin:$PATH"
 COPY pyproject.toml uv.lock README.md ./
 COPY ccusage_lens/ ./ccusage_lens/
+# 회고(retro)가 성공 기준 표를 읽는 곳
+COPY docs/methods/ ./docs/methods/
 COPY --from=web /src/ccusage_lens/static ./ccusage_lens/static
 RUN uv sync --frozen --no-dev --extra web
 RUN useradd --create-home lens && mkdir -p /data && chown lens /data

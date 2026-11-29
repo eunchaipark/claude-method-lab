@@ -3,6 +3,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { api, type Breakdown, type DEdge, type Diagram, type DNode, type VersionRow } from "./api";
 import { Bar } from "./Bar";
+import { RetroPanel } from "./Retro";
 import { amount, pct } from "./format";
 import { agentName, W } from "./words";
 
@@ -346,6 +347,7 @@ const LEGEND: [string, string][] = [
 // pick: 위 고르는 줄에서 버전을 고르면 그 이름 — 탭이 같이 바뀐다. 탭을 눌러도 고르는 줄은 그대로다.
 export function StructureCard({ versions, pick }: { versions: VersionRow[]; pick?: string | null }) {
   const [name, setName] = useState(pick ?? versions[0]?.name ?? "");
+  const [retro, setRetro] = useState(false);
   useEffect(() => {
     if (pick) setName(pick);
   }, [pick]);
@@ -366,7 +368,18 @@ export function StructureCard({ versions, pick }: { versions: VersionRow[]; pick
             {v.name}
           </button>
         ))}
+        <button type="button" className={retro ? "stab rbtn on" : "stab rbtn ghost"} aria-pressed={retro} aria-controls="retro-panel" onClick={() => setRetro((x) => !x)}>
+          {W.retro}
+        </button>
       </div>
+      {retro && name && (
+        <div id="retro-panel" className="rpanel">
+          <h3 className="rtitle">
+            {W.retro} · {name}
+          </h3>
+          <RetroPanel key={name} name={name} />
+        </div>
+      )}
       <ul className="legend">
         {LEGEND.map(([k, label]) => (
           <li key={k}>

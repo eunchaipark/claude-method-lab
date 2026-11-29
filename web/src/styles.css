@@ -238,6 +238,19 @@ button.srow:hover { border-color: var(--ink); }
 .sdetail { border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 12px; }
 .sdetail h3 { margin: 0 0 2px; }
 .sdetail .sub { margin-bottom: 10px; }
+/* 회고 칸 */
+.rbtn { margin-left: auto; }
+.rpanel { border: 1px solid var(--ring); border-radius: 10px; padding: 14px 16px; margin: 4px 0 16px; background: var(--bg); }
+.rtitle { margin: 0 0 6px; font-size: var(--fs-m); }
+.rhead { font-size: var(--fs-m); margin: 0 0 4px; }
+.retro h3 { margin: 16px 0 6px; }
+.rcands { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; }
+.rcands code, .rdraft code { overflow-wrap: anywhere; }
+.rbadge { margin-left: 6px; }
+.rfb { margin: 0; padding-left: 1.2em; }
+.rdraft { margin-top: 16px; }
+.rdraft pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 420px; overflow: auto; background: var(--card);
+  border: 1px solid var(--ring); border-radius: 8px; padding: 10px; margin: 0; }
 .ssessions { margin-top: 12px; }
 .ssessions summary { cursor: pointer; color: var(--ink2); }
 
