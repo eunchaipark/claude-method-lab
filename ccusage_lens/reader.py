@@ -38,6 +38,7 @@ class Record:
     tokens: tuple[int, int, int, int]
     ts: datetime | None = None  # 로컬 시각 (커밋과 잇는 데 씀)
     run: str | None = None  # 하위 에이전트 한 번 띄운 것의 agentId (메인이면 None)
+    mid: str | None = None  # message.id (DB에 한 번만 넣는 열쇠, 출력하지 않음)
 
 
 @dataclass
@@ -57,6 +58,7 @@ class _Pending:
     agent_id: str | None  # 하위 에이전트 파일이면 그 agentId
     tokens: tuple[int, int, int, int]
     ts: datetime | None
+    mid: str | None = None
 
 
 @dataclass
@@ -176,6 +178,7 @@ def scan(
                             agent_id=agent_id,
                             tokens=tokens,  # type: ignore[arg-type]
                             ts=local_time(obj.get("timestamp")),
+                            mid=mid if isinstance(mid, str) and mid else None,
                         )
                     )
                 elif kind == "user":
@@ -197,6 +200,7 @@ def scan(
                 tokens=p.tokens,
                 ts=p.ts,
                 run=p.agent_id or None,
+                mid=p.mid,
             )
         )
     return result

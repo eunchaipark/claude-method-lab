@@ -1,0 +1,149 @@
+"""기록의 사용량 숫자를 SQLite에 쌓는다(ingest)와 DB에서 다시 읽는다(load_result).
+
+Claude Code는 오래된 기록을 지운다(기본 30일). DB에 숫자를 쌓아 두면 지워진 뒤에도
+방법론 버전을 오래 비교할 수 있다. 넣는 것은 reader가 꺼내는 것뿐이다:
+message.id·프로젝트 폴더 이름·세션 id·날짜·시각·에이전트 이름·agentId·네 토큰,
+그리고 커밋 저장소를 짐작하는 데 쓰는 작업 폴더(cwd) 횟수. 대화 본문·도구 결과는 넣지 않는다.
+
+DB 위치는 저장소 밖 ~/.ccusage-lens/usage.db (CCUSAGE_LENS_HOME으로 바꿈).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from collections import Counter
+from datetime import date, datetime
+from pathlib import Path
+
+from .kinds import lens_home
+from .reader import UNKNOWN_AGENT, Record, ScanResult, Stats, scan
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS usage (
+    message_id  TEXT PRIMARY KEY,
+    project     TEXT NOT NULL,
+    session     TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    ts          TEXT,
+    agent       TEXT NOT NULL,
+    run         TEXT,
+    input       INTEGER NOT NULL,
+    output      INTEGER NOT NULL,
+    cache_write INTEGER NOT NULL,
+    cache_read  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_day ON usage(day);
+CREATE TABLE IF NOT EXISTS cwds (
+    project TEXT NOT NULL,
+    cwd     TEXT NOT NULL,
+    n       INTEGER NOT NULL,
+    PRIMARY KEY (project, cwd)
+);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+# 같은 message.id가 다시 들어오면 숫자는 처음 것을 둔다(reader가 처음 본 줄만 세는 것과 같게).
+# 에이전트 이름만, 앞서 못 찾았던 것(subagent(unknown))을 이번에 찾았으면 바꾼다.
+UPSERT = f"""
+INSERT INTO usage (message_id, project, session, day, ts, agent, run, input, output, cache_write, cache_read)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(message_id) DO UPDATE SET agent = excluded.agent
+WHERE usage.agent = '{UNKNOWN_AGENT}' AND excluded.agent != '{UNKNOWN_AGENT}'
+"""
+
+
+def db_path() -> Path:
+    return lens_home() / "usage.db"
+
+
+def connect(path: Path | None = None) -> sqlite3.Connection:
+    path = path or db_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA)
+    return con
+
+
+def _key(r: Record) -> str:
+    """message.id가 없는 응답은 숫자·이름·시각으로 열쇠를 지어 다시 넣어도 한 번만 들어가게."""
+    if r.mid:
+        return r.mid
+    raw = "|".join(map(str, (r.project, r.session, r.ts and r.ts.isoformat(), r.agent, r.run, *r.tokens)))
+    return "noid:" + hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+def ingest(root: Path, path: Path | None = None, project: str | None = None) -> dict:
+    """기록 폴더를 읽어 DB에 넣는다. 돌려주는 값: 읽은 응답 수, 새로 들어간 수, DB에 든 수."""
+    result = scan(root, project=project)
+    con = connect(path)
+    with con:
+        before = con.execute("SELECT COUNT(*) FROM usage").fetchone()[0]
+        con.executemany(
+            UPSERT,
+            [
+                (_key(r), r.project, r.session, r.day, r.ts.isoformat() if r.ts else None, r.agent, r.run, *r.tokens)
+                for r in result.records
+            ],
+        )
+        for proj, counter in result.cwds.items():
+            con.executemany(
+                "INSERT INTO cwds (project, cwd, n) VALUES (?, ?, ?) "
+                "ON CONFLICT(project, cwd) DO UPDATE SET n = max(n, excluded.n)",
+                [(proj, cwd, n) for cwd, n in counter.items()],
+            )
+        after = con.execute("SELECT COUNT(*) FROM usage").fetchone()[0]
+        con.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('last_ingest', ?)",
+            (datetime.now().astimezone().strftime("%Y-%m-%d %H:%M"),),
+        )
+    con.close()
+    s = result.stats
+    return {"files": s.files, "read": len(result.records), "added": after - before, "in_db": after,
+            "broken_lines": s.broken_lines, "duplicate_lines": s.duplicate_lines}
+
+
+def load_result(
+    path: Path | None = None,
+    since: date | None = None,
+    until: date | None = None,
+    project: str | None = None,
+) -> ScanResult:
+    """DB에서 reader.scan과 같은 꼴(ScanResult)로 읽는다. 엔진 함수들을 그대로 쓰려고."""
+    con = connect(path)
+    sql = "SELECT project, session, day, ts, agent, run, input, output, cache_write, cache_read, message_id FROM usage"
+    where, args = [], []
+    if since or until:
+        where.append("day != 'unknown'")
+    if since:
+        where += ["day >= ?"]
+        args.append(since.isoformat())
+    if until:
+        where += ["day <= ?"]
+        args.append(until.isoformat())
+    if project:
+        where.append("instr(lower(project), ?) > 0")
+        args.append(project.lower())
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    result = ScanResult()
+    for proj, session, day, ts, agent, run, i, o, cw, cr, mid in con.execute(sql + " ORDER BY ts", args):
+        result.records.append(
+            Record(project=proj, session=session, day=day, agent=agent, tokens=(i, o, cw, cr),
+                   ts=datetime.fromisoformat(ts) if ts else None, run=run, mid=mid)
+        )
+    projects = {r.project for r in result.records}
+    for proj, cwd, n in con.execute("SELECT project, cwd, n FROM cwds"):
+        if proj in projects:
+            result.cwds.setdefault(proj, Counter())[cwd] = n
+    con.close()
+    n = len(result.records)
+    result.stats = Stats(assistant_lines=n)
+    return result
+
+
+def last_ingest(path: Path | None = None) -> str | None:
+    con = connect(path)
+    row = con.execute("SELECT value FROM meta WHERE key = 'last_ingest'").fetchone()
+    con.close()
+    return row[0] if row else None

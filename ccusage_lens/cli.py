@@ -610,8 +610,75 @@ def kind_main(argv: list[str]) -> int:
     return 0
 
 
+def ingest_main(argv: list[str]) -> int:
+    from .db import db_path, ingest
+
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens ingest",
+        description="기록의 사용량 숫자만 SQLite에 쌓는다(본문은 넣지 않음). 다시 돌려도 같은 message.id는 한 번. "
+        "기본 위치: ~/.ccusage-lens/usage.db",
+    )
+    p.add_argument("--root", type=Path, default=None, help="기록 폴더 (기본 ~/.claude/projects)")
+    p.add_argument("--project", help="프로젝트 폴더 이름 일부")
+    p.add_argument("--db", type=Path, default=None, help="DB 파일 (기본 ~/.ccusage-lens/usage.db)")
+    p.add_argument("--json", action="store_true")
+    args = p.parse_args(argv)
+    root = args.root or default_root()
+    if not root.is_dir():
+        print(f"not a folder: {root}", file=sys.stderr)
+        return 2
+    out = ingest(root, args.db, args.project)
+    if args.json:
+        print(json.dumps(out, ensure_ascii=False, indent=2))
+    else:
+        print(f"files {out['files']}, responses read {out['read']:,}, new {out['added']:,}, "
+              f"in db {out['in_db']:,} -> {args.db or db_path()}")
+    return 0
+
+
+def serve_main(argv: list[str]) -> int:
+    p = argparse.ArgumentParser(
+        prog="ccusage-lens serve",
+        description="웹 화면과 API를 띄운다(로컬 전용, 인증 없음). 필요: uv sync --extra web",
+    )
+    p.add_argument("--host", default="127.0.0.1", help="기본 127.0.0.1 (이 PC에서만)")
+    p.add_argument("--port", type=int, default=8765)
+    p.add_argument("--db", type=Path, default=None, help="DB 파일 (기본 ~/.ccusage-lens/usage.db)")
+    p.add_argument("--root", type=Path, default=None, help="띄울 때 먼저 ingest할 기록 폴더 (기본 ~/.claude/projects)")
+    p.add_argument("--no-ingest", action="store_true", help="띄울 때 기록을 읽어 넣지 않음")
+    p.add_argument("--repo", type=Path, default=None, help="결과(커밋) 칸의 git 폴더 (기본: 기록으로 짐작)")
+    p.add_argument("--demo", action="store_true", help="가짜 기록으로 (DB·기록을 읽지 않음)")
+    args = p.parse_args(argv)
+    try:
+        import uvicorn
+
+        from .web import create_app
+    except ImportError:
+        print("web extra not installed: uv sync --extra web  (or uvx --from 'ccusage-lens[web]' ...)",
+              file=sys.stderr)
+        return 2
+    if not args.demo and not args.no_ingest:
+        from .db import ingest
+
+        root = args.root or default_root()
+        if root.is_dir():
+            out = ingest(root, args.db)
+            print(f"ingest: new {out['added']:,}, in db {out['in_db']:,}", file=sys.stderr)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(f"warning: listening on {args.host} with no login — anyone who can reach it sees your numbers",
+              file=sys.stderr)
+    app = create_app(db=args.db, demo=args.demo, repo=args.repo)
+    print(f"http://{args.host}:{args.port}", file=sys.stderr)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["ingest"]:
+        return ingest_main(argv[1:])
+    if argv[:1] == ["serve"]:
+        return serve_main(argv[1:])
     if argv[:1] == ["kind"]:
         return kind_main(argv[1:])
     if argv[:1] == ["feedback"]:
