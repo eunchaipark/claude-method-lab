@@ -33,8 +33,8 @@ def call(app, method: str, path: str, query: str = "", body: dict | None = None)
 
     async def receive():
         nonlocal sent
-        if sent:
-            return {"type": "http.disconnect"}
+        if sent:  # 응답이 끝날 때까지 연결이 끊기지 않은 셈 (파일 응답은 끊김을 기다린다)
+            await asyncio.Event().wait()
         sent = True
         return {"type": "http.request", "body": data, "more_body": False}
 
