@@ -113,4 +113,107 @@ docker compose up --build    # http://127.0.0.1:8765
 
 v2는 '가볍게' 하려 했지만 하루 토큰이 오히려 늘었다 — 규칙 몇 개가 아니라 에이전트 수 × 문서 크기 × 넘김 횟수가 비용의 뿌리였다([v2](docs/methods/v2.md) '배운 것').
 
+### 구조와 병목 한눈에
+
+범례: 사람(회색 둥근 칸) · 세션(파랑) · 에이전트(보라) · 검토(주황) · 문서·기록(초록 원통) · 갈림(노랑 마름모) · **빨강 굵은 칸 = 토큰이 가장 많이 간 곳(병목)** · 빨강 점선 = 낭비로 본 장치. 칸의 %는 그 버전 토큰 합에서의 몫(`ccusage-lens --by agent`·`--by session`, 캐시 읽기 포함 — 캐시 읽기가 96~98%라 '다시 읽은 양'에 가깝다).
+
+<details open><summary><b>v1 분업</b> — 총괄 31.6% + 설계 21.5%가 병목</summary>
+
+```mermaid
+flowchart TD
+  U([사용자]):::person -->|"말 한 줄"| L["총괄 세션 · 상주<br/>31.6% · 2.48억"]:::hot
+  L -->|"명세 절"| SE["문서 에이전트<br/>6.9%"]:::doc
+  SE --> SPEC[("명세 문서<br/>기능명세 31.7만 자")]:::doc
+  L -->|"초안"| TP["태스크 초안<br/>0.9%"]:::agent
+  TP --> TM[("Taskmaster")]:::doc
+  L -->|"배정문"| LANE["레인 에이전트 6종<br/>29.8%"]:::agent
+  SPEC -.->|"매번 처음부터 읽기"| LANE
+  LANE --> RV["검토 둘<br/>보안 5.2% + 명세 3.4%"]:::review
+  RV --> D{"높음·중간·낮음<br/>하나라도?"}:::decision
+  D -->|"있음: 반려"| LANE
+  D -->|"없음"| M["총괄이 main 병합"]:::session
+  M --> DR["기록 에이전트<br/>0.1%"]:::agent
+  LANE -.->|"남의 파일: 요청"| DE["설계 에이전트<br/>21.5% · 1.69억"]:::hot
+  DE -.->|"CR"| SE
+  DE --> RV
+  CRON[["매시 자동 진행 예약"]]:::waste --> L
+  classDef person fill:#eeeeee,stroke:#777,color:#111
+  classDef session fill:#dbeafe,stroke:#2563eb,color:#111
+  classDef agent fill:#ede9fe,stroke:#7c3aed,color:#111
+  classDef review fill:#ffedd5,stroke:#ea580c,color:#111
+  classDef doc fill:#dcfce7,stroke:#16a34a,color:#111
+  classDef decision fill:#fef9c3,stroke:#ca8a04,color:#111
+  classDef hot fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#111
+  classDef waste fill:#ffffff,stroke:#dc2626,stroke-dasharray:5 3,color:#b91c1c
+```
+
+</details>
+
+<details open><summary><b>v2 경량화</b> — 검토는 줄였지만 총괄·설계·문서가 여전히 절반</summary>
+
+```mermaid
+flowchart TD
+  U([사용자]):::person --> L["총괄 세션 · 상주<br/>25.8% · 1.34억"]:::hot
+  L --> SE["문서 에이전트<br/>10.0%"]:::doc
+  SE --> SPEC[("명세 + CR-008~010<br/>고침 모음")]:::doc
+  L --> W{"5시간 리셋<br/>직후인가?"}:::decision
+  W -->|"아니오"| WAIT[["몇 시간 대기"]]:::waste
+  WAIT --> W
+  W -->|"예: 병렬 쪽"| LANE["레인 에이전트<br/>30.4% · 1.58억"]:::hot
+  W -->|"예: 한 세션 쪽"| SOLO["한 세션 에이전트<br/>11.3%"]:::agent
+  SPEC -.->|"매번 처음부터 읽기"| LANE
+  LANE --> RV["검토 하나<br/>병합 전 + 독립 검토 7.2%"]:::review
+  RV --> D{"높음·중간?"}:::decision
+  D -->|"있음: 반려"| LANE
+  D -->|"낮음만"| LOW[("후속 목록")]:::doc
+  D -->|"없음"| M["main 병합"]:::session
+  SOLO -->|"검토 없이"| M
+  M --> IND["독립 검토 두 번<br/>쌍 비교용"]:::waste
+  IND --> CSV[("측정.csv")]:::doc
+  LANE -.->|"요청"| DE["설계 에이전트<br/>14.6%"]:::hot
+  DE -.->|"CR"| SE
+  CRON[["매시 자동 진행 예약<br/>빈 확인 약 25번"]]:::waste --> L
+  classDef person fill:#eeeeee,stroke:#777,color:#111
+  classDef session fill:#dbeafe,stroke:#2563eb,color:#111
+  classDef agent fill:#ede9fe,stroke:#7c3aed,color:#111
+  classDef review fill:#ffedd5,stroke:#ea580c,color:#111
+  classDef doc fill:#dcfce7,stroke:#16a34a,color:#111
+  classDef decision fill:#fef9c3,stroke:#ca8a04,color:#111
+  classDef hot fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#111
+  classDef waste fill:#ffffff,stroke:#dc2626,stroke-dasharray:5 3,color:#b91c1c
+```
+
+</details>
+
+<details open><summary><b>v3 세션 하나</b> — 오래 쓴 총괄 세션 하나가 71%</summary>
+
+```mermaid
+flowchart TD
+  U([사용자]):::person -->|"한 줄 요청"| L["총괄 세션 · 오래 씀<br/>71.1% · 1.12억<br/>문맥 50만까지 쌓임"]:::hot
+  L -->|"단계 + 짧은 브리프"| S["단계 세션<br/>1~3단계 5.3% · 다듬기 8.9%<br/>웹앱 8.2% · 이름 정리 5.6%"]:::session
+  S -->|"코드·README 직접"| T{"시험·Actions<br/>초록?"}:::decision
+  T -->|"아니오"| S
+  T -->|"예"| P["main push"]:::session
+  S -->|"단계 끝: 보고"| L
+  LENS[["사용량 렌즈 플러그인<br/>문맥 60% 알림"]]:::agent -.-> L
+  LENS --> FB[("피드백·버전 기록")]:::doc
+  FB -.->|"다음 버전"| U
+  classDef person fill:#eeeeee,stroke:#777,color:#111
+  classDef session fill:#dbeafe,stroke:#2563eb,color:#111
+  classDef agent fill:#ede9fe,stroke:#7c3aed,color:#111
+  classDef review fill:#ffedd5,stroke:#ea580c,color:#111
+  classDef doc fill:#dcfce7,stroke:#16a34a,color:#111
+  classDef decision fill:#fef9c3,stroke:#ca8a04,color:#111
+  classDef hot fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#111
+  classDef waste fill:#ffffff,stroke:#dc2626,stroke-dasharray:5 3,color:#b91c1c
+```
+
+</details>
+
+| 버전 | 병목 (토큰 몫) | 만드는 쪽 몫 | 다음에 바꾼 것 |
+|---|---|---|---|
+| v1 | 총괄 31.6% · 설계 21.5% | 레인 29.8% | 검토 하나·높음 중간만 반려 → v2 |
+| v2 | 총괄 25.8% · 설계 14.6% · 문서 10.0% | 레인 30.4% + 한 세션 11.3% | 역할 에이전트·명세·검토를 없애고 세션 하나로 → v3 |
+| v3 | 오래 쓴 총괄 세션 71.1% | 단계 세션 28.8% | (후보) 총괄도 단계마다 교대 → v4 |
+
 라이선스: 미정
