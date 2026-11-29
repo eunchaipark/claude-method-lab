@@ -48,7 +48,8 @@ def test_axis_metrics_from_fixture():
 def test_kinds_fix_and_revert():
     assert kind_of("[고침] 경계 시각") == "fix"
     assert kind_of('Revert "[만들기] x"') == "revert"
-    assert kind_of("[정리] 앞 커밋 되돌림") == "revert"
+    assert kind_of("[정리] 되돌림: 앞 커밋") == kind_of("[되돌림] x") == "revert"
+    assert kind_of("[만들기] 커밋 종류 고침·되돌림") == "build"  # 설명 속 낱말은 세지 않음
     assert kind_of("[만들기] x") == "build"
 
 
