@@ -1,0 +1,100 @@
+// ccusage-lens serve의 API 꼴. 파이썬 쪽(ccusage_lens/web.py)과 같은 이름을 쓴다.
+
+export type Row = {
+  key: string;
+  messages: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_input_tokens: number;
+  cache_read_input_tokens: number;
+  total: number;
+};
+
+export type Summary = {
+  source: "db" | "demo";
+  last_ingest: string | null;
+  total: Omit<Row, "key">;
+  sessions: number;
+  agents: Row[];
+  days: Row[];
+  projects: Row[];
+};
+
+// 커밋 종류 칸(build·cleanup·…)은 규칙 파일로 늘어나므로 열린 꼴로 둔다.
+export type ResultRow = {
+  key: string;
+  tokens: number;
+  commits: number;
+  lines_added: number;
+  lines_deleted: number;
+  tokens_per_build_commit: number | null;
+  tokens_per_1k_lines: number | null;
+  [kind: string]: number | string | null;
+};
+
+export type Results = { available: boolean; rows: ResultRow[]; total: ResultRow | null };
+
+export type Finding = {
+  rule: string;
+  tag: string;
+  text: string;
+  evidence: { metric: string; value: number; op: string; threshold: number };
+};
+
+export type VersionRow = {
+  name: string;
+  since: string | null;
+  until: string | null;
+  note: string;
+  first_day: string | null;
+  last_day: string | null;
+  active_days: number;
+  tokens: number;
+  tokens_per_day: number | null;
+  subagent_tokens: number;
+  agents: Record<string, number>;
+  commits: Record<string, number> | null;
+  tokens_per_build_commit?: number | null;
+  findings: Finding[];
+};
+
+export type Feedback = {
+  id: string;
+  text: string;
+  by: "user" | "claude";
+  tags: string[];
+  version: string | null;
+  since: string | null;
+  until: string | null;
+  created: string;
+  evidence: (Record<string, unknown> & { rule?: string }) | null;
+};
+
+export type Kind = { name: string; label: string };
+
+async function get<T>(path: string): Promise<T> {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json() as Promise<T>;
+}
+
+async function post<T>(path: string, body?: unknown): Promise<T> {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${path}: ${r.status}`);
+  return r.json() as Promise<T>;
+}
+
+export const api = {
+  summary: () => get<Summary>("/api/summary"),
+  results: () => get<Results>("/api/results"),
+  versions: () => get<{ versions: VersionRow[] }>("/api/versions").then((x) => x.versions),
+  kinds: () => get<{ kinds: Kind[] }>("/api/kinds").then((x) => x.kinds),
+  feedback: () => get<{ feedback: Feedback[] }>("/api/feedback").then((x) => x.feedback),
+  addFeedback: (body: { text: string; tags: string[]; version: string | null }) =>
+    post<Feedback>("/api/feedback", { ...body, by: "user" }),
+  saveFindings: () => post<{ added: number }>("/api/analyze/save?each_version=true"),
+};
