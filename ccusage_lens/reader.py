@@ -106,10 +106,20 @@ def _subagent_id(path: Path) -> str | None:
     return None
 
 
+def project_terms(project: str | None) -> list[str]:
+    """'--project a,b' → ['a', 'b'] (소문자). 폴더 이름을 바꿔 기록이 두 곳에 나뉠 때 둘 다 보려고."""
+    return [t.strip().lower() for t in (project or "").split(",") if t.strip()]
+
+
+def matches_project(name: str, project: str | None) -> bool:
+    terms = project_terms(project)
+    return not terms or any(t in name.lower() for t in terms)
+
+
 def find_files(root: Path, project: str | None = None) -> list[Path]:
     files = []
     for p in sorted(root.rglob("*.jsonl")):
-        if project and project.lower() not in _project_of(p, root).lower():
+        if not matches_project(_project_of(p, root), project):
             continue
         files.append(p)
     return files

@@ -17,7 +17,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from .kinds import lens_home
-from .reader import UNKNOWN_AGENT, Record, ScanResult, Stats, scan
+from .reader import UNKNOWN_AGENT, Record, ScanResult, Stats, scan, project_terms
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage (
@@ -121,9 +121,10 @@ def load_result(
     if until:
         where += ["day <= ?"]
         args.append(until.isoformat())
-    if project:
-        where.append("instr(lower(project), ?) > 0")
-        args.append(project.lower())
+    terms = project_terms(project)
+    if terms:
+        where.append("(" + " OR ".join("instr(lower(project), ?) > 0" for _ in terms) + ")")
+        args += terms
     if where:
         sql += " WHERE " + " AND ".join(where)
     result = ScanResult()
