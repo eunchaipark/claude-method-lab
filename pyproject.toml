@@ -9,6 +9,12 @@ dependencies = []
 [project.scripts]
 ccusage-lens = "ccusage_lens.cli:run"
 
+[project.optional-dependencies]
+web = [
+    "fastapi>=0.165.0",
+    "uvicorn>=0.55.0",
+]
+
 [build-system]
 requires = ["uv_build>=0.9,<0.13"]
 build-backend = "uv_build"

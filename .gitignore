@@ -40,3 +40,6 @@ bench/results/**/mine-*/
 # 실험: 번들 빌드가 바꿔 넣을 때 잠깐 쓰는 폴더(.<id>.building·.<id>.old). 실패해 남아도 올라가지 않게 (ops/검증/T21.md 낮음 ①)
 bench/bundles/.*.building
 bench/bundles/.*.old
+
+# 웹 화면 빌드 결과 (web/에서 npm run build가 여기로 낸다)
+ccusage_lens/static/

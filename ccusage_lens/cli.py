@@ -503,19 +503,10 @@ def analyze_main(argv: list[str]) -> int:
                     "metrics": m, "findings": run_rules(m)})
 
     if args.save:
+        from .analyze import save_findings
+
         items = fb.load_feedback()
-        seen = {(f.evidence or {}).get("rule", "") + "|" + str(f.version) + "|" + str(f.since) + "|" + str(f.until)
-                for f in items if f.by == "claude"}
-        added = 0
-        for t in out:
-            for f in t["findings"]:
-                key = f"{f['rule']}|{t['version']}|{t['since']}|{t['until']}"
-                if key in seen:
-                    continue
-                fb.add(items, text=f["text"], by="claude", tags=[f["tag"]], version=t["version"],
-                       since=t["since"], until=t["until"], evidence={"rule": f["rule"], **f["evidence"]})
-                seen.add(key)
-                added += 1
+        added = save_findings(items, out)
         if not args.demo:
             fb.save_feedback(items)
         print(f"saved {added} finding(s) as Claude feedback" + (" (demo: not written)" if args.demo else ""),

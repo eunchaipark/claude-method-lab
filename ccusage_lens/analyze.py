@@ -150,3 +150,22 @@ def run_rules(m: dict, rules: list[Rule] | None = None) -> list[dict]:
                          "tokens": m.get("tokens")},
         })
     return out
+
+
+def save_findings(items: list, analyses: list[dict]) -> int:
+    """발견을 Claude 피드백으로 items에 더한다. 같은 규칙·버전·기간은 한 번만. 더한 수를 돌려준다."""
+    from . import feedback as fb
+
+    seen = {(f.evidence or {}).get("rule", "") + "|" + str(f.version) + "|" + str(f.since) + "|" + str(f.until)
+            for f in items if f.by == "claude"}
+    added = 0
+    for t in analyses:
+        for f in t["findings"]:
+            key = f"{f['rule']}|{t['version']}|{t['since']}|{t['until']}"
+            if key in seen:
+                continue
+            fb.add(items, text=f["text"], by="claude", tags=[f["tag"]], version=t["version"],
+                   since=t["since"], until=t["until"], evidence={"rule": f["rule"], **f["evidence"]})
+            seen.add(key)
+            added += 1
+    return added
