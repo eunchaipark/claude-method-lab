@@ -9,7 +9,7 @@ import random
 from datetime import date, datetime, timedelta
 
 from .gitlog import Commit
-from .reader import MAIN_AGENT, Record, ScanResult, Stats
+from .reader import MAIN_AGENT, Record, ScanResult, Stats, matches_project
 
 FIRST_DAY = date(2026, 11, 16)
 DAYS = 7
@@ -66,7 +66,7 @@ def demo_result(
             )
             ts = start + timedelta(minutes=n * 600 / responses)
             lines += 2
-            if project and project.lower() not in proj.lower():
+            if not matches_project(proj, project):
                 continue
             if not _in(day, since, until):
                 continue

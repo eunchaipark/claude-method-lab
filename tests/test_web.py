@@ -77,6 +77,39 @@ def test_summary_filters(db_app):
     assert body["days"] == group(scan(FIX, since=day, until=day).records, "day")
 
 
+def test_condition_args_reach_every_number(db_app):
+    """화면 고르는 줄의 조건(since·until·project, 쉼표로 여럿)이 summary·results·analyze에 같게 든다."""
+    _, body = call(db_app, "GET", "/api/summary", "project=alpha,beta")
+    assert body["total"]["total"] == 18900 + 7777
+    _, body = call(db_app, "GET", "/api/summary", "project=beta&since=2026-11-25&until=2026-11-25")
+    day = date(2026, 11, 25)
+    want = scan(FIX, since=day, until=day, project="beta").records
+    assert body["total"]["total"] == sum(sum(r.tokens) for r in want)
+    assert body["since"] == "2026-11-25" and body["project"] == "beta"
+    _, body = call(db_app, "GET", "/api/analyze", "project=nothing-like-this")
+    assert body["analyses"][0]["metrics"]["tokens"] == 0
+
+
+def test_condition_args_demo():
+    app = create_app(demo=True)
+    _, both = call(app, "GET", "/api/summary")
+    _, one = call(app, "GET", "/api/summary", "project=shop")
+    _, two = call(app, "GET", "/api/summary", "project=shop,blog")
+    assert 0 < one["total"]["total"] < both["total"]["total"] == two["total"]["total"]
+    _, res = call(app, "GET", "/api/results", "since=2026-11-18&until=2026-11-19")
+    assert [r["key"] for r in res["rows"]] == ["2026-11-18", "2026-11-19"]
+
+
+def test_projects_list(db_app):
+    status, body = call(db_app, "GET", "/api/projects")
+    assert status == 200
+    want = group(scan(FIX).records, "project")
+    assert body["projects"] == sorted(({"name": r["key"], "messages": r["messages"]} for r in want),
+                                      key=lambda p: (-p["messages"], p["name"]))
+    assert {p["name"] for p in body["projects"]} == {"C--demo-alpha", "C--demo-beta"}
+    assert all(set(p) == {"name", "messages"} for p in body["projects"])
+
+
 def test_bad_date_is_422(db_app):
     status, _ = call(db_app, "GET", "/api/summary", "since=yesterday")
     assert status == 422

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type Feedback, type Kind, type Results, type Row, type Summary, type VersionRow } from "./api";
+import { api, type Feedback, type Filter, type Kind, type Project, type Results, type Row, type Summary, type VersionRow } from "./api";
+import { FilterBar, readFilter, sameFilter, versionFilter, writeFilter } from "./Filter";
 import { Bar, Legend, TOKEN_SERIES, type Series } from "./Bar";
 import { compact, pct } from "./format";
 import { StructureCard } from "./Structure";
@@ -14,7 +15,13 @@ type Data = {
   versions: VersionRow[];
   kinds: Kind[];
   feedback: Feedback[];
+  projects: Project[];
 };
+
+// 피드백은 프로젝트를 모르니 기간만 본다: 버전은 기간이 겹치면, 버전 밖 피드백은 적은 날(또는 그 기간)이 들면 보인다.
+function overlaps(since: string | null, until: string | null, f: Filter): boolean {
+  return !((f.until && since && since > f.until) || (f.since && until && until < f.since));
+}
 
 // 종류 이름 → 막대 칸. "그 밖"은 늘 회색으로 맨 끝.
 function kindSeries(kinds: Kind[], seen: string[]): Series[] {
@@ -180,7 +187,7 @@ function evidenceText(e: Feedback["evidence"] | VersionRow["findings"][number]["
   return `근거: ${e.metric} = ${shown} (${String(e.op)} ${String(e.threshold)})`;
 }
 
-function FeedbackCard({ data, reload }: { data: Data; reload: () => void }) {
+function FeedbackCard({ data, filter, reload }: { data: Data; filter: Filter; reload: () => void }) {
   const [text, setText] = useState("");
   const [tags, setTags] = useState("");
   const [version, setVersion] = useState("");
@@ -223,18 +230,19 @@ function FeedbackCard({ data, reload }: { data: Data; reload: () => void }) {
     }
   }
 
-  const groups = data.versions.map((v) => {
+  const groups = data.versions.filter((v) => overlaps(v.since, v.until, filter)).map((v) => {
     const items = data.feedback.filter((f) => f.version === v.name);
     const saved = new Set(items.filter((f) => f.by === "claude").map((f) => f.evidence?.rule));
     return { v, items, auto: v.findings.filter((x) => !saved.has(x.rule)) };
   });
-  const loose = data.feedback.filter((f) => !f.version || !names.has(f.version));
+  const loose = data.feedback.filter((f) => (!f.version || !names.has(f.version)) &&
+    overlaps(f.since ?? f.created.slice(0, 10), f.until ?? f.created.slice(0, 10), filter));
   const unsaved = groups.reduce((a, g) => a + g.auto.length, 0);
 
   return (
     <section className="card" id="feedback">
       <h2>피드백</h2>
-      <p className="sub">사용자와 Claude가 적은 피드백, 그리고 숫자를 규칙에 대 본 자동 분석. 버전마다 타임라인으로 쌓인다.</p>
+      <p className="sub">사용자와 Claude가 적은 피드백, 그리고 숫자를 규칙에 대 본 자동 분석. 버전마다 타임라인으로 쌓인다. 위에서 고른 기간에 걸친 것만 보인다.</p>
       <form className="fbform" onSubmit={submit}>
         <label htmlFor="fb-text">피드백 쓰기</label>
         <textarea id="fb-text" rows={3} value={text} maxLength={4000} onChange={(e) => setText(e.target.value)}
@@ -338,35 +346,43 @@ function ThemeButton() {
 export default function App() {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>(readFilter);
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const [summary, results, versions, kinds, feedback] = await Promise.all([
-        api.summary(),
-        api.results(),
-        api.versions(),
-        api.kinds(),
-        api.feedback(),
-      ]);
-      setData({ summary, results, versions, kinds, feedback });
-    } catch (err) {
-      setError(String(err));
-    }
+  // 버전·종류·피드백·프로젝트 목록은 한 번, 숫자(요약·결과)는 조건이 바뀔 때마다
+  const loadOnce = useCallback(async () => {
+    const [versions, kinds, feedback, projects] = await Promise.all([api.versions(), api.kinds(), api.feedback(), api.projects()]);
+    return { versions, kinds, feedback, projects };
   }, []);
+
+  useEffect(() => {
+    let live = true;
+    setBusy(true);
+    writeFilter(filter);
+    Promise.all([api.summary(filter), api.results(filter), data ? Promise.resolve(null) : loadOnce()])
+      .then(([summary, results, once]) => {
+        if (live) setData((d) => ({ ...(d ?? once!), ...(once ?? {}), summary, results }));
+      })
+      .catch((err) => live && setError(String(err)))
+      .finally(() => live && setBusy(false));
+    return () => {
+      live = false;
+    };
+    // data는 처음 한 번만 보려고 뺀다
+  }, [filter, loadOnce]);
 
   const reloadFeedback = useCallback(async () => {
     const feedback = await api.feedback();
     setData((d) => (d ? { ...d, feedback } : d));
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
 
   if (error) return <main><p className="card">API를 읽지 못했다: {error}. <code>ccusage-lens serve</code>가 떠 있는지 본다.</p></main>;
   if (!data) return <main><p className="sub">읽는 중…</p></main>;
 
   const s = data.summary;
+  const picked = data.versions.find((v) => sameFilter(versionFilter(v), filter))?.name ?? null;
+  const filtered = Boolean(filter.since || filter.until || filter.project);
   const grand = s.total.total;
   const sub = s.agents.filter((r) => r.key !== "main").reduce((a, r) => a + r.total, 0);
   const days = s.days.filter((d) => d.key !== "unknown");
@@ -399,6 +415,7 @@ export default function App() {
           </a>
         ))}
       </nav>
+      <FilterBar filter={filter} onChange={setFilter} versions={data.versions} projects={data.projects} busy={busy} />
       <div className="tiles" id="summary">
         <div className="tile">
           <div className="label">총 토큰</div>
@@ -419,8 +436,8 @@ export default function App() {
         </div>
       </div>
       {data.versions.length > 0 && <Versions rows={data.versions} kinds={data.kinds} />}
-      {data.versions.length > 0 && <StructureCard versions={data.versions} />}
-      <FeedbackCard data={data} reload={reloadFeedback} />
+      {data.versions.length > 0 && <StructureCard versions={data.versions} pick={picked} />}
+      <FeedbackCard data={data} filter={filter} reload={reloadFeedback} />
       {has ? (
         <>
           <section className="card" id="agents">
@@ -438,9 +455,13 @@ export default function App() {
         </>
       ) : (
         <section className="card">
-          <p>
-            DB에 사용 기록이 없다. <code>ccusage-lens ingest</code>로 넣거나 <code>serve --demo</code>로 본다.
-          </p>
+          {filtered ? (
+            <p>고른 기간·프로젝트에 맞는 기록이 없다. 위에서 '전체'를 누르면 다 본다.</p>
+          ) : (
+            <p>
+              DB에 사용 기록이 없다. <code>ccusage-lens ingest</code>로 넣거나 <code>serve --demo</code>로 본다.
+            </p>
+          )}
         </section>
       )}
       {data.results.available && data.results.total && <ResultsCard results={data.results} kinds={data.kinds} />}

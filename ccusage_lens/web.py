@@ -111,6 +111,13 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
             "projects": group(result.records, "project"),
         }
 
+    @app.get("/api/projects")
+    def projects():
+        """기록에 있는 프로젝트 이름과 응답 수 (화면의 프로젝트 고르기 목록). 많은 것부터."""
+        rows = group(src.result().records, "project")
+        rows.sort(key=lambda r: (-r["messages"], r["key"]))
+        return {"projects": [{"name": r["key"], "messages": r["messages"]} for r in rows]}
+
     @app.get("/api/results")
     def results(since: date | None = None, until: date | None = None, project: str | None = None):
         """결과(git 커밋): 날짜별 토큰·커밋 종류·바뀐 줄. 저장소를 모르면 available=false."""

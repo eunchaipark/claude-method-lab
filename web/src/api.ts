@@ -43,6 +43,7 @@ export type Finding = {
 
 export type VersionRow = {
   name: string;
+  project: string | null;
   since: string | null;
   until: string | null;
   note: string;
@@ -104,6 +105,21 @@ export type Breakdown = {
   session_count: number;
 };
 
+// 화면 위 고르는 줄의 조건. 빈 값은 '제한 없음'. API의 since·until·project 인자와 같다.
+export type Filter = { since: string; until: string; project: string };
+export const NO_FILTER: Filter = { since: "", until: "", project: "" };
+
+export function filterQuery(f: Filter): string {
+  const q = new URLSearchParams();
+  if (f.since) q.set("since", f.since);
+  if (f.until) q.set("until", f.until);
+  if (f.project.trim()) q.set("project", f.project.trim());
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
+export type Project = { name: string; messages: number };
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
@@ -121,8 +137,9 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
-  summary: () => get<Summary>("/api/summary"),
-  results: () => get<Results>("/api/results"),
+  summary: (f: Filter) => get<Summary>(`/api/summary${filterQuery(f)}`),
+  results: (f: Filter) => get<Results>(`/api/results${filterQuery(f)}`),
+  projects: () => get<{ projects: Project[] }>("/api/projects").then((x) => x.projects),
   versions: () => get<{ versions: VersionRow[] }>("/api/versions").then((x) => x.versions),
   breakdown: (name: string) => get<Breakdown>(`/api/versions/${encodeURIComponent(name)}/breakdown`),
   kinds: () => get<{ kinds: Kind[] }>("/api/kinds").then((x) => x.kinds),

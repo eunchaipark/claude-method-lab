@@ -342,8 +342,12 @@ const LEGEND: [string, string][] = [
   ["decision", "갈림길"],
 ];
 
-export function StructureCard({ versions }: { versions: VersionRow[] }) {
-  const [name, setName] = useState(versions[0]?.name ?? "");
+// pick: 위 고르는 줄에서 버전을 고르면 그 이름 — 탭이 같이 바뀐다. 탭을 눌러도 고르는 줄은 그대로다.
+export function StructureCard({ versions, pick }: { versions: VersionRow[]; pick?: string | null }) {
+  const [name, setName] = useState(pick ?? versions[0]?.name ?? "");
+  useEffect(() => {
+    if (pick) setName(pick);
+  }, [pick]);
   return (
     <section className="card" id="structure">
       <h2>방법론 구조</h2>
