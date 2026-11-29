@@ -117,7 +117,7 @@ v2는 '가볍게' 하려 했지만 하루 토큰이 오히려 늘었다 — 규�
 
 범례: 사람(회색 둥근 칸) · 세션(파랑) · 에이전트(보라) · 검토(주황) · 문서·기록(초록 원통) · 갈림(노랑 마름모) · **빨강 굵은 칸 = 토큰이 가장 많이 간 곳(병목)** · 빨강 점선 = 낭비로 본 장치. 칸의 %는 그 버전 토큰 합에서의 몫(`ccusage-lens --by agent`·`--by session`, 캐시 읽기 포함 — 캐시 읽기가 96~98%라 '다시 읽은 양'에 가깝다).
 
-<details open><summary><b>v1 분업</b> — 총괄 31.6% + 설계 21.5%가 병목</summary>
+#### v1 분업 — 총괄 31.6% + 설계 21.5%가 병목
 
 ```mermaid
 flowchart TD
@@ -147,9 +147,7 @@ flowchart TD
   classDef waste fill:#ffffff,stroke:#dc2626,stroke-dasharray:5 3,color:#b91c1c
 ```
 
-</details>
-
-<details open><summary><b>v2 경량화</b> — 검토는 줄였지만 총괄·설계·문서가 여전히 절반</summary>
+#### v2 경량화 — 검토는 줄였지만 총괄·설계·문서가 여전히 절반
 
 ```mermaid
 flowchart TD
@@ -183,9 +181,7 @@ flowchart TD
   classDef waste fill:#ffffff,stroke:#dc2626,stroke-dasharray:5 3,color:#b91c1c
 ```
 
-</details>
-
-<details open><summary><b>v3 세션 하나</b> — 오래 쓴 총괄 세션 하나가 71%</summary>
+#### v3 세션 하나 — 오래 쓴 총괄 세션 하나가 71%
 
 ```mermaid
 flowchart TD
@@ -207,8 +203,6 @@ flowchart TD
   classDef hot fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#111
   classDef waste fill:#ffffff,stroke:#dc2626,stroke-dasharray:5 3,color:#b91c1c
 ```
-
-</details>
 
 | 버전 | 병목 (토큰 몫) | 만드는 쪽 몫 | 다음에 바꾼 것 |
 |---|---|---|---|
