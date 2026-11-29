@@ -136,12 +136,24 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
   return r.json() as Promise<T>;
 }
 
+// 결론 칸과 구조 칸이 같은 버전을 읽으니 한 번만 묻는다 (실패하면 다음에 다시)
+const breakdowns = new Map<string, Promise<Breakdown>>();
+function breakdownOnce(name: string): Promise<Breakdown> {
+  let p = breakdowns.get(name);
+  if (!p) {
+    p = get<Breakdown>(`/api/versions/${encodeURIComponent(name)}/breakdown`);
+    p.catch(() => breakdowns.delete(name));
+    breakdowns.set(name, p);
+  }
+  return p;
+}
+
 export const api = {
   summary: (f: Filter) => get<Summary>(`/api/summary${filterQuery(f)}`),
   results: (f: Filter) => get<Results>(`/api/results${filterQuery(f)}`),
   projects: () => get<{ projects: Project[] }>("/api/projects").then((x) => x.projects),
   versions: () => get<{ versions: VersionRow[] }>("/api/versions").then((x) => x.versions),
-  breakdown: (name: string) => get<Breakdown>(`/api/versions/${encodeURIComponent(name)}/breakdown`),
+  breakdown: (name: string) => breakdownOnce(name),
   kinds: () => get<{ kinds: Kind[] }>("/api/kinds").then((x) => x.kinds),
   feedback: () => get<{ feedback: Feedback[] }>("/api/feedback").then((x) => x.feedback),
   addFeedback: (body: { text: string; tags: string[]; version: string | null }) =>

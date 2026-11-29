@@ -3,7 +3,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { api, type Breakdown, type DEdge, type Diagram, type DNode, type VersionRow } from "./api";
 import { Bar } from "./Bar";
-import { compact, eok, pct } from "./format";
+import { amount, pct } from "./format";
+import { agentName, W } from "./words";
 
 type Pt = [number, number];
 
@@ -75,7 +76,7 @@ type View = { data: Breakdown; selected: string | null; select: (id: string) => 
 
 function nodeNumbers(data: Breakdown, id: string): string | null {
   const t = data.nodes[id];
-  return t && t.total ? `${pct(t.total, data.tokens)} · ${eok(t.total)}` : null;
+  return t && t.total ? `${pct(t.total, data.tokens)} · ${amount(t.total)}` : null;
 }
 
 function onKey(fn: () => void) {
@@ -206,19 +207,19 @@ function Detail({ data, id }: { data: Breakdown; id: string }) {
   return (
     <div className="sdetail" aria-live="polite">
       <h3>
-        {t.label} · {pct(t.total, data.tokens)} · {eok(t.total)} 토큰
+        {t.label} · {pct(t.total, data.tokens)} · {amount(t.total)} 토큰
       </h3>
-      <p className="sub">{bySession ? "세션별 (메인 대화)" : "에이전트별"} — 이 버전 토큰 합에서의 몫</p>
+      <p className="sub">{bySession ? `세션별 (${W.main})` : "에이전트별"} — 이 버전 토큰에서의 몫</p>
       <div className="rows">
         {rows.map((r) => (
           <div className="row" key={r.key}>
             <div className="head">
-              <span className="name">{bySession ? `세션 ${short(r.key)}` : r.key}</span>
+              <span className="name">{bySession ? `세션 ${short(r.key)}` : agentName(r.key)}</span>
               <span className="num">
-                {compact(r.total)} · {pct(r.total, data.tokens)}
+                {amount(r.total)} · {pct(r.total, data.tokens)}
               </span>
             </div>
-            <Bar name={r.key} values={{ v: r.total }} series={[{ key: "v", label: "토큰", color: "var(--s1)" }]} total={r.total} scale={scale} />
+            <Bar name={bySession ? `세션 ${short(r.key)}` : agentName(r.key)} values={{ v: r.total }} series={[{ key: "v", label: "토큰", color: "var(--bar)" }]} total={r.total} scale={scale} />
           </div>
         ))}
       </div>
@@ -263,8 +264,8 @@ function VersionStructure({ name }: { name: string }) {
       {d ? (
         <>
           <p className="stitle">
-            <b>{d.title ?? data.version}</b> · 토큰 {eok(data.tokens)}
-            {hotText && <> · 병목: {hotText}</>}
+            <b>{d.title ?? data.version}</b> · 모두 {amount(data.tokens)}
+            {hotText && <> · <span className="hotword">{W.hot}: {hotText}</span></>}
           </p>
           <div className="struct-wide">
             <DiagramSvg d={d} {...view} />
@@ -280,7 +281,7 @@ function VersionStructure({ name }: { name: string }) {
       )}
       {outside.length > 0 && (
         <p className="souter">
-          그림 밖:{" "}
+          그림에 없는 칸:{" "}
           {outside.map(([id, t]) => (
             <button key={id} type="button" className="ghost chipbtn" onClick={() => setSelected(id)} aria-pressed={selected === id}>
               {t.label} {pct(t.total, data.tokens)}
@@ -299,7 +300,7 @@ function VersionStructure({ name }: { name: string }) {
             ))}
         </p>
       )}
-      {selected && data.nodes[selected] ? <Detail data={data} id={selected} /> : <p className="sub">숫자가 붙은 칸을 누르면 에이전트별 숫자가 나온다.</p>}
+      {selected && data.nodes[selected] ? <Detail data={data} id={selected} /> : <p className="sub">숫자가 붙은 칸을 누르면 그 칸의 에이전트별 숫자가 나온다.</p>}
       {data.sessions.length > 0 && (
         <details className="ssessions">
           <summary>
@@ -320,7 +321,7 @@ function VersionStructure({ name }: { name: string }) {
                   <tr key={s.key}>
                     <td>{short(s.key)}</td>
                     {d?.main_rest && <td>{labelOf(s.node)}</td>}
-                    <td>{eok(s.total)}</td>
+                    <td>{amount(s.total)}</td>
                     <td>{pct(s.total, data.tokens)}</td>
                   </tr>
                 ))}
@@ -350,11 +351,8 @@ export function StructureCard({ versions, pick }: { versions: VersionRow[]; pick
   }, [pick]);
   return (
     <section className="card" id="structure">
-      <h2>방법론 구조</h2>
-      <p className="sub">
-        버전마다 일이 흐르는 길과 칸마다 토큰 몫(캐시 읽기 포함, DB에서 지금 읽음). 빨강 굵은 칸은 몫이 가장 크거나 20%를 넘는 병목, 빨강 점선은 낭비로 본 장치다. 칸과 에이전트 대응은{" "}
-        <code>~/.ccusage-lens/structure.json</code>로 바꾼다.
-      </p>
+      <h2>구조와 병목</h2>
+      <p className="sub">버전마다 일이 흐르는 길. 칸의 %는 그 버전 토큰에서의 몫이고, 빨강 굵은 칸이 {W.hot}(가장 크거나 20%를 넘는 칸)이다.</p>
       <div className="stabs" role="tablist" aria-label="버전 고르기">
         {versions.map((v) => (
           <button

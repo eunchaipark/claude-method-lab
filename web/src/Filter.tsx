@@ -2,6 +2,7 @@
 // 조건은 주소(?since=…&until=…&project=…)에 남겨 새로 고침·공유해도 같게 한다.
 import { useEffect, useState, type FormEvent } from "react";
 import { filterQuery, NO_FILTER, type Filter, type Project, type VersionRow } from "./api";
+import { projectName } from "./words";
 
 export function readFilter(): Filter {
   const q = new URLSearchParams(window.location.search);
@@ -37,9 +38,11 @@ function terms(project: string): string[] {
   return project.split(",").map((t) => t.trim()).filter(Boolean);
 }
 
+// 기간을 사람 말로: "전체 기간", "11-16 ~ 11-19", 프로젝트를 골랐으면 그 이름도
 export function describe(f: Filter): string {
-  const period = f.since || f.until ? `${f.since || "처음"} ~ ${f.until || "지금"}` : "전체 기간";
-  return f.project.trim() ? `${period} · 프로젝트 ${terms(f.project).join(", ")}` : `${period} · 모든 프로젝트`;
+  const md = (d: string) => d.slice(5);
+  const period = f.since || f.until ? `${f.since ? md(f.since) : "처음"} ~ ${f.until ? md(f.until) : "지금"}` : "전체 기간";
+  return f.project.trim() ? `${period} · ${terms(f.project).map(projectName).join(", ")}` : period;
 }
 
 type Props = {
@@ -78,46 +81,51 @@ export function FilterBar({ filter, onChange, versions, projects, busy }: Props)
   return (
     <section className="filter" aria-label="기간·프로젝트 고르기">
       <div className="quick" role="group" aria-label="빠른 선택">
+        <span className="flabel">볼 기간</span>
         {quick.map(([label, f]) => {
           const on = sameFilter(f, filter);
           return (
-            <button key={label} type="button" className={on ? "stab on" : "stab ghost"} aria-pressed={on} onClick={() => onChange(f)}>
+            <button key={label} type="button" className={on ? "chip on" : "chip"} aria-pressed={on} onClick={() => onChange(f)}>
               {label}
             </button>
           );
         })}
+        <span className="fnow" role="status">
+          {busy ? "읽는 중…" : describe(filter)}
+        </span>
       </div>
-      <form className="frow" onSubmit={submit}>
-        <label>
-          시작일
-          <input type="date" value={draft.since} max={draft.until || undefined} onChange={(e) => setDraft({ ...draft, since: e.target.value })} />
-        </label>
-        <label>
-          끝일
-          <input type="date" value={draft.until} min={draft.since || undefined} onChange={(e) => setDraft({ ...draft, until: e.target.value })} />
-        </label>
-        <label className="grow">
-          프로젝트 (쉼표로 여럿, 이름 일부만 써도 됨)
-          <input value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} placeholder="비우면 모든 프로젝트" />
-        </label>
-        <label>
-          기록에 있는 프로젝트
-          <select value="" onChange={(e) => addProject(e.target.value)}>
-            <option value="">목록에서 더하기…</option>
-            {projects.map((p) => (
-              <option key={p.name} value={p.name} disabled={terms(draft.project).includes(p.name)}>
-                {p.name} (응답 {p.messages.toLocaleString()})
-              </option>
-            ))}
-          </select>
-        </label>
-        <button type="submit" disabled={bad || !changed}>
-          적용
-        </button>
-      </form>
-      <p className="fnow" role="status">
-        {bad ? "시작일이 끝일보다 늦다." : busy ? "읽는 중…" : `지금 보는 것: ${describe(filter)}`}
-      </p>
+      <details className="fmore">
+        <summary>날짜·프로젝트 직접 고르기</summary>
+        <form className="frow" onSubmit={submit}>
+          <label>
+            시작일
+            <input type="date" value={draft.since} max={draft.until || undefined} onChange={(e) => setDraft({ ...draft, since: e.target.value })} />
+          </label>
+          <label>
+            끝일
+            <input type="date" value={draft.until} min={draft.since || undefined} onChange={(e) => setDraft({ ...draft, until: e.target.value })} />
+          </label>
+          <label className="grow">
+            프로젝트 (쉼표로 여럿, 이름 일부만 써도 됨)
+            <input value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} placeholder="비우면 모든 프로젝트" />
+          </label>
+          <label>
+            기록에 있는 프로젝트
+            <select value="" onChange={(e) => addProject(e.target.value)}>
+              <option value="">목록에서 더하기…</option>
+              {projects.map((p) => (
+                <option key={p.name} value={p.name} disabled={terms(draft.project).includes(p.name)}>
+                  {projectName(p.name)} (응답 {p.messages.toLocaleString()}개)
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" disabled={bad || !changed}>
+            적용
+          </button>
+          {bad && <span className="msg">시작일이 끝일보다 늦다.</span>}
+        </form>
+      </details>
     </section>
   );
 }
