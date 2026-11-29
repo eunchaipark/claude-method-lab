@@ -73,7 +73,7 @@ docker compose up --build    # http://127.0.0.1:8765
 | `ccusage-lens serve` | 웹 화면과 API (`--extra web` 필요). 기본 `127.0.0.1:8765`, `--demo`, `--no-ingest`, `--repo` |
 | `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |
 
-모든 명령이 받는 것: `--since`·`--until YYYY-MM-DD`(이 PC 시간대 날짜), `--project <이름 일부>`, `--root <기록 폴더>`, `--demo`. `report`·`commits`는 `--repo <git 폴더>`도 받는다(안 주면 기록의 작업 폴더로 짐작).
+모든 명령이 받는 것: `--since`·`--until YYYY-MM-DD`(이 PC 시간대 날짜), `--project <이름 일부>`(쉼표로 여럿: 폴더 이름을 바꿔 기록이 두 곳에 나뉘면 `--project SelfAudit,claude-method-lab`처럼), `--root <기록 폴더>`, `--demo`. `report`·`commits`는 `--repo <git 폴더>`도 받는다(안 주면 기록의 작업 폴더로 짐작).
 
 ## 어떻게 세나
 - **같은 응답은 한 번**: 기록에는 한 응답이 여러 줄로 적힌다. 같은 `message.id`는 처음 본 줄만 센다. 깨진 줄은 건너뛰고 몇 줄인지 적는다.
