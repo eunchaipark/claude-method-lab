@@ -17,7 +17,7 @@
 - **방법론을 고쳐 간다**: 버전(예: "검토 많이" → "직접·작게")마다 숫자를 나란히 놓고, "캐시 읽기 97% — 같은 문맥을 다시 읽는 데 많이 쓴다"처럼 근거 숫자가 붙은 발견과 피드백을 남긴다.
 
 ## 빠른 시작
-Python 3.13과 [uv](https://docs.astral.sh/uv/)가 있으면 된다. 설치할 외부 패키지는 없다(표준 라이브러리만).
+Python 3.13과 [uv](https://docs.astral.sh/uv/)가 있으면 된다. 명령줄은 설치할 외부 패키지가 없다(표준 라이브러리만). 웹 화면만 FastAPI·uvicorn과 Node가 더 든다(아래 '웹 화면').
 
 ```
 uvx --from git+https://github.com/eunchaipark/SelfAudit ccusage-lens --demo --by agent
@@ -32,6 +32,32 @@ uv run ccusage-lens --by agent               # 내 기록(~/.claude/projects)
 uv run pytest                                # 시험
 ```
 
+## 웹 화면
+같은 숫자를 브라우저 한 화면으로 본다. 서버 하나(FastAPI)가 API와 화면(React)을 같이 낸다.
+
+| 넓은 화면 (밝게, `--demo`) | 좁은 화면 (어둡게) |
+|---|---|
+| <img src="docs/images/web-light.png" width="560" alt="요약 숫자 셋, 방법론 버전 비교, 피드백 쓰기 칸과 타임라인, 에이전트별·날짜별 막대"> | <img src="docs/images/web-narrow-dark.png" width="220" alt="좁은 폭·어두운 화면에서 본 같은 화면"> |
+
+```
+cd web && npm ci && npm run build && cd ..     # 화면 빌드 (ccusage_lens/static에 들어감)
+uv run --extra web ccusage-lens serve --demo   # 가짜 기록으로 → http://127.0.0.1:8765
+uv run --extra web ccusage-lens serve          # 내 기록: 띄울 때 ingest 한 번 하고 DB에서 읽음
+```
+
+- **DB에 쌓기**: `ccusage-lens ingest`가 기록의 숫자만 SQLite(`~/.ccusage-lens/usage.db`)에 넣는다. 같은 `message.id`는 한 번만 들어가 몇 번 돌려도 중복이 없다. Claude Code가 오래된 기록을 지워도(기본 30일) DB의 숫자는 남으니, 방법론 버전을 오래 비교할 수 있다.
+- **화면에서 하는 일**: 맨 위 숫자 셋, 방법론 버전 비교, 피드백 쓰기와 버전별 타임라인, 자동 발견을 피드백으로 저장, 에이전트별·날짜별 막대, 결과(커밋). 그래프는 손으로 쓴 SVG다(차트 라이브러리 없음).
+- **API**: `/api/summary`·`/api/results`·`/api/versions`·`/api/feedback`(GET·POST)·`/api/analyze`·`/api/analyze/save`. 계산은 명령줄과 같은 함수로 하고, 문서는 `/api/docs`.
+- **로컬 전용**: 기본으로 `127.0.0.1`에서만 듣고 로그인이 없다. 바깥에 열지 않는다(`--host`를 바꾸면 경고를 낸다).
+- **명령줄은 그대로**: FastAPI·uvicorn은 `web` 선택 의존성이라, 명령줄만 쓰면 지금처럼 표준 라이브러리만 쓴다.
+- **개발**: `serve`를 띄운 채 `cd web && npm run dev`면 화면을 고치며 본다(`/api`는 8765로 넘김).
+
+Docker로 (기록 폴더는 읽기 전용으로 붙인다):
+```
+docker compose up --build    # http://127.0.0.1:8765
+```
+`compose.yaml`이 `~/.claude/projects`를 읽기 전용으로, `~/.ccusage-lens`를 DB·피드백 자리로 붙이고, 포트는 이 PC(127.0.0.1)에만 연다. 컨테이너 안에는 git이 없어 결과(커밋) 칸은 나오지 않는다.
+
 ## 명령
 | 명령 | 하는 일 |
 |---|---|
@@ -43,6 +69,8 @@ uv run pytest                                # 시험
 | `ccusage-lens feedback add "글" --by 사용자\|claude --tag 읽기 --version 이름` | 피드백을 적는다(저장소 밖 `~/.ccusage-lens/feedback.json`). `feedback list`·`feedback remove f3`. 보고서 '피드백' 칸에 버전별 타임라인으로 나온다 |
 | `ccusage-lens analyze [--each-version] [--save]` | 숫자를 규칙에 대 보고 발견을 근거 숫자와 함께 낸다(읽기 과다·총괄 문맥·하위 에이전트 몫·에이전트 시작 비용·넘김 비용). `--save`면 Claude 피드백으로 저장(같은 것은 한 번). 규칙은 `rule list`로 보고 `~/.ccusage-lens/rules.json`으로 더하거나 바꾼다 |
 | `ccusage-lens compare` | 적어 둔 버전을 나란히: 토큰·하루 평균·하위 에이전트 몫·커밋 종류·만들기 커밋 1개당 토큰. `report`에도 '방법론 버전 비교' 칸이 들어간다 |
+| `ccusage-lens ingest` | 기록의 숫자만 SQLite(`~/.ccusage-lens/usage.db`)에 쌓는다. 다시 돌려도 중복 없음. `--db`로 위치를 바꿈 |
+| `ccusage-lens serve` | 웹 화면과 API (`--extra web` 필요). 기본 `127.0.0.1:8765`, `--demo`, `--no-ingest`, `--repo` |
 | `--json` | 표 대신 숫자만 든 JSON (`report` 빼고) |
 
 모든 명령이 받는 것: `--since`·`--until YYYY-MM-DD`(이 PC 시간대 날짜), `--project <이름 일부>`, `--root <기록 폴더>`, `--demo`. `report`·`commits`는 `--repo <git 폴더>`도 받는다(안 주면 기록의 작업 폴더로 짐작).
@@ -58,6 +86,8 @@ uv run pytest                                # 시험
 - 대화 본문·도구 결과·커밋 본문·diff·파일 경로는 읽어도 출력하지 않는다. 나오는 것은 숫자·프로젝트 폴더 이름·세션 id·에이전트 이름·날짜뿐이다.
 - 보고서 기본 위치가 저장소 밖(홈 폴더)인 것은, 진짜 숫자가 든 파일이 실수로 커밋되지 않게 하려는 것이다.
 - 버전·종류 규칙·분석 규칙·피드백도 저장소 밖 `~/.ccusage-lens/`에 둔다. 피드백 글에는 코드나 경로가 들어갈 수 있어서다. 보고서는 피드백 글을 이스케이프해 넣는다.
+- DB(`usage.db`)에도 숫자·이름·날짜·시각만 넣는다. 대화 본문은 넣지 않는다(시험이 확인한다). 커밋을 읽을 git 폴더를 짐작하려고 작업 폴더 경로는 함께 적는데, 이 파일은 저장소 밖에 있다.
+- 웹 서버는 이 PC 전용이다. 로그인이 없으니 `--host 0.0.0.0` 같은 바깥 열기는 하지 않는다.
 - 시험과 캡처는 가짜 기록으로만 한다.
 
 ## 한계
