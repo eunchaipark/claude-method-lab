@@ -21,6 +21,7 @@ from .analyze import metrics, run_rules, save_findings
 from .kinds import load_kinds
 from .outcome import guess_repo, join
 from .reader import ScanResult, group, totals
+from .structure import breakdown
 from .versions import Version, demo_versions, load_versions, summarize
 
 STATIC = Path(__file__).parent / "static"  # web/ 빌드 결과 (npm run build)
@@ -128,6 +129,14 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
             result = src.result(v.since_date(), v.until_date(), v.project)
             rows.append(summarize(v, result, src.commits(result, v.repo)))
         return {"versions": rows}
+
+    @app.get("/api/versions/{name}/breakdown")
+    def version_breakdown(name: str):
+        """방법론 구조 그림: 버전 하나의 칸별 토큰 몫과 그림 (규칙은 structure.json, 없으면 기본값)."""
+        v = next((v for v in src.versions() if v.name == name), None)
+        if v is None:
+            raise HTTPException(404, "no such version")
+        return breakdown(v.name, src.result(v.since_date(), v.until_date(), v.project))
 
     @app.get("/api/kinds")
     def kinds():

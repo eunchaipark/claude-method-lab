@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, type Feedback, type Kind, type Results, type Row, type Summary, type VersionRow } from "./api";
 import { Bar, Legend, TOKEN_SERIES, type Series } from "./Bar";
 import { compact, pct } from "./format";
+import { StructureCard } from "./Structure";
 
 const MAX_AGENT_ROWS = 12;
 const KIND_COLORS = ["--k1", "--k2", "--k3", "--k4", "--k6", "--k7", "--k8"];
@@ -374,7 +375,7 @@ export default function App() {
   const has = grand > 0;
   const menu: [string, string][] = [
     ["summary", "요약"],
-    ...(data.versions.length ? ([["versions", "버전 비교"]] as [string, string][]) : []),
+    ...(data.versions.length ? ([["versions", "버전 비교"], ["structure", "방법론 구조"]] as [string, string][]) : []),
     ["feedback", "피드백"],
     ...(has ? ([["agents", "에이전트"], ["days", "날짜"]] as [string, string][]) : []),
     ...(data.results.available ? ([["results", "결과"]] as [string, string][]) : []),
@@ -418,6 +419,7 @@ export default function App() {
         </div>
       </div>
       {data.versions.length > 0 && <Versions rows={data.versions} kinds={data.kinds} />}
+      {data.versions.length > 0 && <StructureCard versions={data.versions} />}
       <FeedbackCard data={data} reload={reloadFeedback} />
       {has ? (
         <>

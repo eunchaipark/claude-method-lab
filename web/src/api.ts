@@ -72,6 +72,38 @@ export type Feedback = {
 
 export type Kind = { name: string; label: string };
 
+// 방법론 구조 그림 (/api/versions/{name}/breakdown). 칸·화살표는 structure.json에서 온다.
+export type DNode = {
+  id: string;
+  label: string;
+  kind: string; // person · session · agent · review · doc · store · decision · waste
+  shape: "rect" | "pill" | "cylinder" | "diamond" | "sub";
+  x: number; // 가운데 점
+  y: number;
+  w: number;
+  h: number;
+  waste?: boolean;
+};
+
+export type DEdge = { from: string; to: string; label?: string; dashed?: boolean; via?: [number, number][]; offset?: [number, number]; label_at?: [number, number] };
+
+export type Diagram = { version: string; title?: string; width: number; height: number; main_rest?: string; nodes: DNode[]; edges: DEdge[] };
+
+export type Share = { key: string; total: number; share: number };
+
+export type NodeTokens = { label: string; total: number; share: number; in_diagram: boolean; agents: Share[]; sessions: Share[] };
+
+export type Breakdown = {
+  version: string;
+  tokens: number;
+  hot_share: number;
+  diagram: Diagram | null;
+  nodes: Record<string, NodeTokens>;
+  hot: string[];
+  sessions: (Share & { node: string | null })[];
+  session_count: number;
+};
+
 async function get<T>(path: string): Promise<T> {
   const r = await fetch(path);
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
@@ -92,6 +124,7 @@ export const api = {
   summary: () => get<Summary>("/api/summary"),
   results: () => get<Results>("/api/results"),
   versions: () => get<{ versions: VersionRow[] }>("/api/versions").then((x) => x.versions),
+  breakdown: (name: string) => get<Breakdown>(`/api/versions/${encodeURIComponent(name)}/breakdown`),
   kinds: () => get<{ kinds: Kind[] }>("/api/kinds").then((x) => x.kinds),
   feedback: () => get<{ feedback: Feedback[] }>("/api/feedback").then((x) => x.feedback),
   addFeedback: (body: { text: string; tags: string[]; version: string | null }) =>

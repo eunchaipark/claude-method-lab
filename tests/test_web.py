@@ -133,3 +133,20 @@ def test_analyze_and_save_once():
 def test_index_without_build_says_how(db_app, monkeypatch):
     status, body = call(db_app, "GET", "/")
     assert status == 200 and ("npm run build" in body or "<div id=\"root\">" in body)
+
+
+def test_version_breakdown_matches_versions():
+    app = create_app(demo=True)
+    _, vs = call(app, "GET", "/api/versions")
+    v1 = vs["versions"][0]
+    status, body = call(app, "GET", f"/api/versions/{v1['name']}/breakdown")
+    assert status == 200
+    assert body["tokens"] == v1["tokens"]
+    assert body["diagram"]["version"] == "v1"
+    assert body["nodes"]["lead"]["total"] == v1["agents"]["main"]
+    assert body["nodes"]["review"]["agents"] == [
+        {"key": "code-reviewer", "total": v1["agents"]["code-reviewer"],
+         "share": v1["agents"]["code-reviewer"] / v1["tokens"]}]
+    assert body["hot"][0] == "lead"
+    status, _ = call(app, "GET", "/api/versions/none/breakdown")
+    assert status == 404

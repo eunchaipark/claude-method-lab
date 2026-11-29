@@ -47,7 +47,8 @@ uv run --extra web ccusage-lens serve          # 내 기록: 띄울 때 ingest �
 
 - **DB에 쌓기**: `ccusage-lens ingest`가 기록의 숫자만 SQLite(`~/.ccusage-lens/usage.db`)에 넣는다. 같은 `message.id`는 한 번만 들어가 몇 번 돌려도 중복이 없다. Claude Code가 오래된 기록을 지워도(기본 30일) DB의 숫자는 남으니, 방법론 버전을 오래 비교할 수 있다.
 - **화면에서 하는 일**: 맨 위 숫자 셋, 방법론 버전 비교, 피드백 쓰기와 버전별 타임라인, 자동 발견을 피드백으로 저장, 에이전트별·날짜별 막대, 결과(커밋). 그래프는 손으로 쓴 SVG다(차트 라이브러리 없음).
-- **API**: `/api/summary`·`/api/results`·`/api/versions`·`/api/feedback`(GET·POST)·`/api/analyze`·`/api/analyze/save`. 계산은 명령줄과 같은 함수로 하고, 문서는 `/api/docs`.
+- **방법론 구조**: 버전 탭마다 위 '구조와 병목 한눈에'와 같은 그림(손으로 쓴 SVG)에 칸별 토큰 몫을 DB에서 붙이고, 가장 큰 칸·20% 넘는 칸은 빨강 굵게, 낭비 장치는 빨강 점선, 칸을 누르면 에이전트별(v3는 세션별) 숫자. 에이전트 → 칸 대응과 그림(v4부터 더할 것)은 `~/.ccusage-lens/structure.json`(없으면 v1·v2·v3 기본값, 꼴은 `ccusage_lens/structure.py` 맨 위). <img src="docs/images/web-structure.jpg" width="560" alt="방법론 구조 칸: v1 탭, 총괄·레인·설계 칸이 빨강 굵은 테두리, 매시 예약이 빨강 점선">
+- **API**: `/api/summary`·`/api/results`·`/api/versions`·`/api/versions/{이름}/breakdown`·`/api/feedback`(GET·POST)·`/api/analyze`·`/api/analyze/save`. 계산은 명령줄과 같은 함수로 하고, 문서는 `/api/docs`.
 - **로컬 전용**: 기본으로 `127.0.0.1`에서만 듣고 로그인이 없다. 바깥에 열지 않는다(`--host`를 바꾸면 경고를 낸다).
 - **명령줄은 그대로**: FastAPI·uvicorn은 `web` 선택 의존성이라, 명령줄만 쓰면 지금처럼 표준 라이브러리만 쓴다.
 - **개발**: `serve`를 띄운 채 `cd web && npm run dev`면 화면을 고치며 본다(`/api`는 8765로 넘김).

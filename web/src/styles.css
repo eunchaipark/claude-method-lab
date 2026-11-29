@@ -6,6 +6,9 @@
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
   --k1: #e87ba4; --k2: #008300; --k3: #6250d6; --k4: #e34948; --k5: #898781;
   --k6: #0f8b8d; --k7: #9a6700; --k8: #b5468b;
+  --np: #eeeeee; --npl: #777777; --ns: #dbeafe; --nsl: #2563eb; --na: #ede9fe; --nal: #7c3aed;
+  --nr: #ffedd5; --nrl: #ea580c; --nd: #dcfce7; --ndl: #16a34a; --nq: #fef9c3; --nql: #ca8a04;
+  --hot: #dc2626; --nink: #111111;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -15,6 +18,9 @@
     --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
     --k1: #d55181; --k2: #0ca30c; --k3: #9085e9; --k4: #e66767; --k5: #898781;
   --k6: #2aa9ab; --k7: #d29b2a; --k8: #d36fae;
+  --np: #2e2e2c; --npl: #9a9993; --ns: #1e3350; --nsl: #60a5fa; --na: #33294f; --nal: #a78bfa;
+  --nr: #45291a; --nrl: #fb923c; --nd: #173825; --ndl: #4ade80; --nq: #3d3517; --nql: #facc15;
+  --hot: #f87171; --nink: #f0efec;
   }
 }
 :root[data-theme="dark"] {
@@ -24,6 +30,9 @@
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
   --k1: #d55181; --k2: #0ca30c; --k3: #9085e9; --k4: #e66767; --k5: #898781;
   --k6: #2aa9ab; --k7: #d29b2a; --k8: #d36fae;
+  --np: #2e2e2c; --npl: #9a9993; --ns: #1e3350; --nsl: #60a5fa; --na: #33294f; --nal: #a78bfa;
+  --nr: #45291a; --nrl: #fb923c; --nd: #173825; --ndl: #4ade80; --nq: #3d3517; --nql: #facc15;
+  --hot: #f87171; --nink: #f0efec;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink);
@@ -107,3 +116,68 @@ textarea { resize: vertical; }
 .fbrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .fbrow label { display: grid; gap: 2px; font-size: 12px; color: var(--ink2); flex: 1 1 160px; min-width: 0; }
 .msg { font-size: 13px; color: var(--ink2); }
+
+/* 방법론 구조 그림 */
+.stabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.stab { border-radius: 999px; padding: 4px 12px; }
+.stab.on { background: var(--s1); border-color: var(--s1); color: #fff; }
+.stitle { font-size: 13px; color: var(--ink2); margin: 4px 0 8px; }
+svg.struct { display: block; width: 100%; height: auto; max-height: 82vh; }
+.struct text { fill: var(--nink); font-size: 13px; text-anchor: middle; }
+.struct text .num { font-weight: 700; font-variant-numeric: tabular-nums; }
+.struct .edge { fill: none; stroke: var(--ink2); stroke-width: 1.4; }
+.struct .edge.dashed { stroke-dasharray: 5 4; }
+.struct .arrowhead { fill: var(--ink2); }
+.struct .elabel { font-size: 11.5px; fill: var(--ink2); paint-order: stroke; stroke: var(--card); stroke-width: 5px;
+  stroke-linejoin: round; }
+.struct .shape { stroke-width: 1.5; }
+.struct .shape-line { fill: none; stroke-width: 1.5; }
+.k-person .shape, .k-person .shape-line { fill: var(--np); stroke: var(--npl); }
+.k-session .shape, .k-session .shape-line { fill: var(--ns); stroke: var(--nsl); }
+.k-agent .shape, .k-agent .shape-line { fill: var(--na); stroke: var(--nal); }
+.k-review .shape, .k-review .shape-line { fill: var(--nr); stroke: var(--nrl); }
+.k-doc .shape, .k-doc .shape-line, .k-store .shape, .k-store .shape-line { fill: var(--nd); stroke: var(--ndl); }
+.k-decision .shape { fill: var(--nq); stroke: var(--nql); }
+.struct .shape-line { fill: none !important; }
+.node.waste .shape { fill: var(--card); stroke: var(--hot); stroke-dasharray: 5 3; }
+.node.waste .shape-line { stroke: var(--hot); }
+.node.waste text { fill: var(--hot); }
+.node.hot .shape { stroke: var(--hot); stroke-width: 3.5; }
+.node.has { cursor: pointer; }
+.node.has:hover .shape { filter: brightness(0.96); }
+.node.has:focus-visible { outline: none; }
+.node.has:focus-visible .shape { stroke-width: 3; }
+.selring { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.sw.k-person { background: var(--np); border: 1px solid var(--npl); }
+.sw.k-session { background: var(--ns); border: 1px solid var(--nsl); }
+.sw.k-agent { background: var(--na); border: 1px solid var(--nal); }
+.sw.k-review { background: var(--nr); border: 1px solid var(--nrl); }
+.sw.k-doc, .sw.k-store { background: var(--nd); border: 1px solid var(--ndl); }
+.sw.k-decision { background: var(--nq); border: 1px solid var(--nql); }
+.sw.k-waste, .sw.wastesw { background: var(--card); border: 1.5px dashed var(--hot); }
+.sw.hotsw { background: var(--card); border: 2.5px solid var(--hot); }
+.struct-narrow { display: none; }
+.slist { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.srow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; text-align: left;
+  background: var(--card); color: var(--ink); border: 1px solid var(--ring); border-radius: 8px; padding: 6px 10px;
+  font-size: 13px; }
+button.srow:hover { border-color: var(--s1); }
+.slist li.hot .srow { border: 2.5px solid var(--hot); }
+.slist li.waste .srow { border: 1.5px dashed var(--hot); }
+.slist li.sel .srow { outline: 1.5px dashed var(--ink); outline-offset: 2px; }
+.sname { font-weight: 600; }
+.snum { font-variant-numeric: tabular-nums; color: var(--ink2); }
+.souts { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--muted); font-size: 12px; }
+.badge { font-size: 11px; border-radius: 999px; padding: 0 6px; border: 1.5px solid var(--hot); color: var(--hot); }
+.badge.waste { border-style: dashed; }
+.souter { font-size: 13px; color: var(--ink2); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.chipbtn { padding: 2px 10px; border-radius: 999px; font-size: 12px; }
+.sdetail { border-top: 1px solid var(--grid); margin-top: 12px; padding-top: 12px; }
+.sdetail h3 { font-size: 15px; margin: 0 0 2px; }
+.sdetail .sub { margin-bottom: 10px; }
+.ssessions { margin-top: 12px; font-size: 13px; }
+.ssessions summary { cursor: pointer; color: var(--ink2); }
+@media (max-width: 600px) {
+  .struct-wide { display: none; }
+  .struct-narrow { display: block; }
+}
