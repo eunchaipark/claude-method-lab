@@ -7,3 +7,14 @@ def lens_home(tmp_path, monkeypatch):
     home = tmp_path / "lens-home"
     monkeypatch.setenv("CCUSAGE_LENS_HOME", str(home))
     return home
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """시험은 GitHub에 묻지 않는다 — Actions를 부르면 실패(OSError)로 본다."""
+    import ccusage_lens.actions as actions
+
+    def refuse(url):
+        raise OSError("no network in tests")
+
+    monkeypatch.setattr(actions, "_get", refuse)

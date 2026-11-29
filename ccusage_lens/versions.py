@@ -58,8 +58,12 @@ def upsert(versions: list[Version], new: Version) -> list[Version]:
     return [v for v in versions if v.name != new.name] + [new]
 
 
-def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> dict:
-    """버전 하나의 숫자: 토큰, 하루 평균, 에이전트별 몫, 커밋 종류, 만들기 커밋 1개당 토큰."""
+def summarize(v: Version, result: ScanResult, commits: list[Commit] | None,
+              actions: dict[str, str] | None = None) -> dict:
+    """버전 하나의 숫자: 토큰, 하루 평균, 에이전트별 몫, 커밋 종류, 만들기 커밋 1개당 토큰,
+    그리고 세 축 지표(axes.KEYS — 요청 하나 걸린 시간·다시 손댄 비율·첫 push 초록·총괄 몫 …).
+
+    actions는 sha → 첫 Actions 실행 결과(actions.load). None이면 첫 push 초록은 '못 잼'."""
     agents = group(result.records, "agent")
     days = [d for d in group(result.records, "day") if d["key"] != "unknown"]
     # 하루 토큰의 일수: 시각 경계로 잘린 날은 시간/24로 센다(같은 날을 두 버전이 나눠 가지면 합이 1일)
@@ -79,6 +83,7 @@ def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> d
         "subagent_tokens": sum(r["total"] for r in agents if r["key"] != MAIN_AGENT),
         "agents": {r["key"]: r["total"] for r in agents},
         "commits": None,
+        "tokens_per_build_commit": None,
     }
     if commits is not None:
         _, c = join(result.records, commits, "day", v.since_bound(), v.until_bound())
@@ -89,6 +94,9 @@ def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> d
     m = metrics(result, commits, v.since_bound(), v.until_bound())
     row["metrics"] = {k: m[k] for k in ("start_cost_per_run", "cleanup_to_build", "subagent_runs")}
     row["findings"] = run_rules(m)
+    from .axes import metrics as axis_metrics
+
+    row.update(axis_metrics(result, commits, actions, v.since_bound(), v.until_bound()))
     return row
 
 

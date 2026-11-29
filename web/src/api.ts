@@ -58,7 +58,18 @@ export type VersionRow = {
   commits: Record<string, number> | null;
   tokens_per_build_commit?: number | null;
   findings: Finding[];
+  // 세 축 (docs/methods/README.md 평가 틀). 이름은 retro·compare JSON과 같다.
+  request_minutes_median?: number | null;
+  rework_ratio?: number | null;
+  first_push_green?: number | null;
+  lead_share?: number | null; // 총괄(다른 세션을 띄운 세션) 몫
+  axes?: Axis[];
+  verdict?: Verdict;
 };
+
+export type AxisStatus = "better" | "same" | "worse" | null;
+export type Axis = { axis: "accuracy" | "speed" | "tokens"; label: string; metric: string; now: number | null; before: number | null; status: AxisStatus; status_label: string };
+export type Verdict = { verdict: "upgrade" | "trade" | "regress" | "hold"; label: string; why: string; lean: string | null; lean_label: string | null };
 
 export type Feedback = {
   id: string;

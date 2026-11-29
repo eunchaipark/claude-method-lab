@@ -311,10 +311,12 @@ def version_rows(args: argparse.Namespace) -> list[dict] | None:
     if args.demo:
         from .demo import demo_commits, demo_result
 
-        return [
+        from .axes import attach
+
+        return attach([
             summarize(v, demo_result(v.since_bound(), v.until_bound(), v.project), demo_commits())
             for v in demo_versions()
-        ]
+        ])
     root = args.root or default_root()
     if not root.is_dir():
         print(f"not a folder: {root} (try --demo)", file=sys.stderr)
@@ -326,8 +328,13 @@ def version_rows(args: argparse.Namespace) -> list[dict] | None:
 
         repo = Path(v.repo) if v.repo else guess_repo(result)
         commits = load_commits(repo) if repo else None
-        rows.append(summarize(v, result, commits))
-    return rows
+        from .actions import load as load_actions
+
+        acts = load_actions(repo, network=not getattr(args, "no_network", False)) if repo else None
+        rows.append(summarize(v, result, commits, acts))
+    from .axes import attach
+
+    return attach(rows)
 
 
 def _days(r: dict) -> str:
@@ -346,10 +353,14 @@ def compare_table(rows: list[dict]) -> str:
     for r in rows:
         c = r["commits"] or {}
         names += [k for k in kind_keys(c) if k not in ("lines_added", "lines_deleted") and c[k] and k not in names]
-    head = ["version", "days", "tokens", "tok/day", "subagent%", "commits", *(f"{k}%" for k in names), "tok/build"]
+    head = ["version", "days", "tokens", "tok/day", "subagent%", "commits", *(f"{k}%" for k in names), "tok/build",
+            "req_min", "rework%", "green%", "verdict"]
 
     def share(part, whole) -> str:
         return f"{100 * part / whole:.0f}%" if whole else "-"
+
+    def pct(x) -> str:
+        return "-" if x is None else f"{100 * x:.0f}%"
 
     body = []
     for r in rows:
@@ -359,6 +370,9 @@ def compare_table(rows: list[dict]) -> str:
             share(r["subagent_tokens"], r["tokens"]), str(c.get("commits", "-")),
             *(share(c.get(k, 0), c.get("commits", 0)) for k in names),
             _fmt(r.get("tokens_per_build_commit")),
+            "-" if r.get("request_minutes_median") is None else f"{r['request_minutes_median']:.0f}",
+            pct(r.get("rework_ratio")), pct(r.get("first_push_green")),
+            (r.get("verdict") or {}).get("verdict", "-"),
         ])
     widths = [max(_w(x[i]) for x in [head, *body]) for i in range(len(head))]
 
@@ -388,6 +402,7 @@ def compare_main(argv: list[str]) -> int:
     p.add_argument("--root", type=Path, default=None, help="기록 폴더 (기본 ~/.claude/projects)")
     p.add_argument("--demo", action="store_true", help="데모 버전 둘과 가짜 기록으로")
     p.add_argument("--json", action="store_true", help="숫자만 든 JSON")
+    p.add_argument("--no-network", action="store_true", help="GitHub Actions 결과를 부르지 않음 (green%%는 캐시만)")
     args = p.parse_args(argv)
     rows = version_rows(args)
     if rows is None:
@@ -559,6 +574,8 @@ def retro_main(argv: list[str]) -> int:
     p.add_argument("--adopt", type=int, metavar="N", help="개선 후보 N을 다음 버전으로: version add + NEXT.md 규칙 줄")
     p.add_argument("--next", type=Path, default=Path("NEXT.md"), help="--adopt가 고칠 NEXT.md (기본 ./NEXT.md)")
     p.add_argument("--yes", action="store_true", help="--adopt를 실제로 적용 (없으면 바뀔 것만 보여 줌)")
+    p.add_argument("--no-network", action="store_true",
+                   help="GitHub Actions 결과를 부르지 않음 (캐시 ~/.ccusage-lens/actions.json만 봄)")
     args = p.parse_args(argv)
 
     versions = demo_versions() if args.demo else load_versions()
@@ -576,6 +593,7 @@ def retro_main(argv: list[str]) -> int:
         def commits_of(res, x):
             return demo_commits()
 
+        actions_of = None
         feedback, docs = fb.demo_feedback(), args.docs
     else:
         root = args.root or default_root()
@@ -591,8 +609,13 @@ def retro_main(argv: list[str]) -> int:
             repo = Path(x.repo) if x.repo else guess_repo(res)
             return load_commits(repo) if repo else None
 
+        def actions_of(res, x):
+            from .actions import load as load_actions
+
+            return load_actions(Path(x.repo) if x.repo else guess_repo(res), network=not args.no_network)
+
         feedback, docs = fb.load_feedback(), args.docs or retro.docs_dir_default()
-    r = retro.for_version(v, versions, result_of, commits_of, feedback, docs)
+    r = retro.for_version(v, versions, result_of, commits_of, feedback, docs, actions_of)
 
     if args.adopt is not None:
         next_md = args.next.read_text(encoding="utf-8") if args.next.is_file() else None
@@ -763,6 +786,7 @@ def serve_main(argv: list[str]) -> int:
     p.add_argument("--no-ingest", action="store_true", help="띄울 때 기록을 읽어 넣지 않음")
     p.add_argument("--repo", type=Path, default=None, help="결과(커밋) 칸의 git 폴더 (기본: 기록으로 짐작)")
     p.add_argument("--demo", action="store_true", help="가짜 기록으로 (DB·기록을 읽지 않음)")
+    p.add_argument("--no-network", action="store_true", help="GitHub Actions 결과를 부르지 않음 (캐시만)")
     args = p.parse_args(argv)
     try:
         import uvicorn
@@ -782,7 +806,7 @@ def serve_main(argv: list[str]) -> int:
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print(f"warning: listening on {args.host} with no login — anyone who can reach it sees your numbers",
               file=sys.stderr)
-    app = create_app(db=args.db, demo=args.demo, repo=args.repo)
+    app = create_app(db=args.db, demo=args.demo, repo=args.repo, network=not args.no_network)
     print(f"http://{args.host}:{args.port}", file=sys.stderr)
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0

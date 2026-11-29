@@ -11,8 +11,9 @@
 
 그림의 `version`은 버전 이름의 앞부분이다("v1"은 "v1 분업(SessionKit)"에 맞고 "v10"에는 안 맞는다).
 같은 `version`의 그림은 기본값을 바꾸고, 새 것은 더한다. 칸 id가 대응 규칙의 칸 이름(lead·lane…)과
-같으면 그 칸에 토큰 몫이 붙는다. 그림의 `main_rest`를 주면, 메인 대화 가운데 토큰이 가장 많은 세션은
-main 규칙의 칸에, 나머지 세션은 `main_rest` 칸에 넣는다(v3: 오래 쓴 총괄 세션 ↔ 단계 세션).
+같으면 그 칸에 토큰 몫이 붙는다. 그림의 `main_rest`를 주면, 총괄 세션은 main 규칙의 칸에, 나머지 세션은
+`main_rest` 칸에 넣는다(총괄 세션 ↔ 단계 세션). 총괄 = 다른 세션을 띄운 세션(start_session·
+hand_off_to_session을 부른 세션, axes.lead_sessions). 그런 세션이 없으면 메인 대화가 가장 큰 세션 하나.
 """
 
 from __future__ import annotations
@@ -267,10 +268,12 @@ def breakdown(version_name: str, result: ScanResult, structure: dict | None = No
         session_total[r.session] += t
         if r.agent == MAIN_AGENT:
             main_by_session[r.session] += t
-    top_main = max(main_by_session, key=lambda s: (main_by_session[s], s), default=None)
+    from .axes import lead_sessions
+
+    leads = lead_sessions(result)
 
     def session_node(s: str) -> str:
-        return main_node if s == top_main else split
+        return main_node if s in leads else split
 
     agents: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
     sessions: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))

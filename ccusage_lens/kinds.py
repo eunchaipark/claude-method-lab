@@ -23,11 +23,17 @@ class Kind:
     match: str  # 커밋 제목 앞에서부터 맞춰 보는 정규식 (re.match)
 
 
+FIX = "fix"
+REVERT = "revert"
+
 DEFAULT_KINDS = (
+    # 되돌림은 접두어와 상관없이 먼저 본다 — 제목이 Revert로 시작하거나 '되돌림'이 들면.
+    Kind(REVERT, "되돌림", r"(?:Revert|.*되돌림)"),
     Kind(BUILD, "만들기", r"\[(T\d|만들기|구현)"),
     Kind("cleanup", "정리", r"\[(총괄|정리)"),
     Kind("docs", "문서", r"\[(문서|기록)"),
     Kind("design", "설계", r"\[설계"),
+    Kind(FIX, "고침", r"\[고침"),  # 앞서 넣은 것을 바로잡는 커밋 (정확성 축 '다시 손댄 비율')
 )
 OTHER_KIND = Kind(OTHER, "그 밖", "")
 

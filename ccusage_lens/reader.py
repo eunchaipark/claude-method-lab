@@ -3,6 +3,9 @@
 읽는 칸: type, timestamp, message.id, message.usage(네 토큰), isSidechain, sessionId,
 agentId, 그리고 Task/Agent 도구 호출 입력의 subagent_type. 본문(메시지 내용·도구 결과)은
 꺼내 쓰지 않고, 이 모듈이 돌려주는 값에도 넣지 않는다.
+
+사람 메시지(HumanMsg)는 세션·시각·꼬리표 여부만 남긴다 — 글이 `<`로 시작하는지만 보고 글은 버린다.
+세션을 띄운 횟수(spawns)는 assistant 도구 호출의 이름만 센다(입력·브리프는 보지 않는다).
 """
 
 from __future__ import annotations
@@ -23,6 +26,8 @@ TOKEN_FIELDS = (
 AGENT_TOOLS = {"Task", "Agent"}
 MAIN_AGENT = "main"
 UNKNOWN_AGENT = "subagent(unknown)"
+# 다른 세션을 띄우는 도구(이름 끝). 이것을 부른 세션이 총괄이다.
+SPAWN_TOOLS = ("start_session", "hand_off_to_session")
 # Task/Agent 호출에 subagent_type이 없으면 Claude Code는 general-purpose로 띄운다.
 DEFAULT_SUBAGENT = "general-purpose"
 
@@ -132,11 +137,24 @@ class _Pending:
 
 
 @dataclass
+class HumanMsg:
+    """메인 대화의 사람(또는 다른 세션이 보낸) 메시지 하나. 글은 없다 — 시각과 꼬리표 여부만."""
+
+    session: str
+    ts: datetime | None
+    tagged: bool  # 글이 `<`로 시작(세션 사이 메시지·알림·명령)
+    uid: str | None = None  # 줄의 uuid (DB에 한 번만 넣는 열쇠, 출력하지 않음)
+    project: str = ""
+
+
+@dataclass
 class ScanResult:
     records: list[Record] = field(default_factory=list)
     stats: Stats = field(default_factory=Stats)
     # 프로젝트별 작업 폴더(cwd) 횟수. git 저장소를 찾는 데만 쓰고 출력하지 않는다.
     cwds: dict[str, Counter] = field(default_factory=dict)
+    humans: list[HumanMsg] = field(default_factory=list)  # 기간 안의 것만
+    spawns: dict[str, int] = field(default_factory=dict)  # 세션 → 다른 세션을 띄운 횟수(기간과 상관없이)
 
 
 def default_root() -> Path:
@@ -208,6 +226,8 @@ def scan(
     tool_type: dict[str, str] = {}  # Task/Agent tool_use id -> subagent_type
     agent_tool: dict[str, str] = {}  # agentId -> 띄운 tool_use id
     meta_type: dict[str, str] = {}  # agentId -> meta.json의 agentType (보조)
+    spawn_ids: set[str] = set()  # 이미 센 세션 띄우기 tool_use id (한 응답이 여러 줄로 나뉘어 적힌다)
+    humans: list[HumanMsg] = []
 
     for path in find_files(root, project):
         stats.files += 1
@@ -234,6 +254,11 @@ def scan(
                 if kind == "assistant":
                     stats.assistant_lines += 1
                     _collect_agent_calls(msg, tool_type)
+                    if sub_id is None and obj.get("isSidechain") is not True:
+                        n = _count_spawns(msg, spawn_ids)
+                        if n:
+                            sess = str(obj.get("sessionId") or path.stem)
+                            result.spawns[sess] = result.spawns.get(sess, 0) + n
                     mid = msg.get("id")
                     if isinstance(mid, str) and mid:
                         if mid in seen_ids:
@@ -263,6 +288,15 @@ def scan(
                     )
                 elif kind == "user":
                     _collect_agent_result(obj, msg, agent_tool)
+                    if sub_id is None and obj.get("isSidechain") is not True and obj.get("isMeta") is not True:
+                        tagged = human_tag(msg.get("content"))
+                        if tagged is not None:
+                            uid = obj.get("uuid")
+                            humans.append(HumanMsg(
+                                session=str(obj.get("sessionId") or path.stem),
+                                ts=local_time(obj.get("timestamp")), tagged=tagged,
+                                uid=uid if isinstance(uid, str) and uid else None, project=proj,
+                            ))
 
     for p in pending:
         if not in_bounds(p.ts, since, until):
@@ -279,7 +313,49 @@ def scan(
                 mid=p.mid,
             )
         )
+    result.humans = [h for h in humans if in_bounds(h.ts, since, until)]
     return result
+
+
+def human_tag(content: object) -> bool | None:
+    """사람 메시지인가와 꼬리표인가: None = 사람 메시지 아님(도구 결과·글 없음), True = 글이 모두 `<`로 시작.
+
+    글은 돌려주지 않는다. 하네스가 사람 글 앞에 붙이는 `<system-reminder>` 덩이가 있어, 덩이 가운데
+    하나라도 `<`로 시작하지 않으면 사람이 친 메시지로 본다.
+    """
+    if isinstance(content, str):
+        t = content.strip()
+        return t.startswith("<") if t else None
+    if not isinstance(content, list):
+        return None
+    texts = []
+    for c in content:
+        if not isinstance(c, dict):
+            continue
+        if c.get("type") == "tool_result":
+            return None
+        if c.get("type") == "text" and isinstance(c.get("text"), str) and c["text"].strip():
+            texts.append(c["text"].lstrip().startswith("<"))
+    return all(texts) if texts else None
+
+
+def _count_spawns(msg: dict, seen: set[str]) -> int:
+    content = msg.get("content")
+    if not isinstance(content, list):
+        return 0
+    n = 0
+    for c in content:
+        if not (isinstance(c, dict) and c.get("type") == "tool_use" and isinstance(c.get("name"), str)):
+            continue
+        if not c["name"].endswith(SPAWN_TOOLS):
+            continue
+        tid = c.get("id")
+        if isinstance(tid, str):
+            if tid in seen:
+                continue
+            seen.add(tid)
+        n += 1
+    return n
 
 
 def _agent_label(

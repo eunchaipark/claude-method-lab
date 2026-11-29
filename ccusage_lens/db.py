@@ -4,6 +4,7 @@ Claude Code는 오래된 기록을 지운다(기본 30일). DB에 숫자를 쌓�
 방법론 버전을 오래 비교할 수 있다. 넣는 것은 reader가 꺼내는 것뿐이다:
 message.id·프로젝트 폴더 이름·세션 id·날짜·시각·에이전트 이름·agentId·네 토큰,
 그리고 커밋 저장소를 짐작하는 데 쓰는 작업 폴더(cwd) 횟수. 대화 본문·도구 결과는 넣지 않는다.
+사람 메시지는 줄 uuid·프로젝트·세션·시각·꼬리표 여부만(humans), 세션은 다른 세션을 띄운 횟수만(sessions).
 
 DB 위치는 저장소 밖 ~/.ccusage-lens/usage.db (CCUSAGE_LENS_HOME으로 바꿈).
 
@@ -20,7 +21,8 @@ from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from .kinds import lens_home
-from .reader import UNKNOWN_AGENT, Bound, Record, ScanResult, Stats, bound_end, bound_start, in_bounds, project_terms, scan
+from .reader import (UNKNOWN_AGENT, Bound, HumanMsg, Record, ScanResult, Stats, bound_end, bound_start, in_bounds,
+                     project_terms, scan)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage (
@@ -42,6 +44,17 @@ CREATE TABLE IF NOT EXISTS cwds (
     cwd     TEXT NOT NULL,
     n       INTEGER NOT NULL,
     PRIMARY KEY (project, cwd)
+);
+CREATE TABLE IF NOT EXISTS humans (
+    uid     TEXT PRIMARY KEY,
+    project TEXT NOT NULL,
+    session TEXT NOT NULL,
+    ts      TEXT,
+    tagged  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    session TEXT PRIMARY KEY,
+    spawns  INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
@@ -76,6 +89,13 @@ def _key(r: Record) -> str:
     return "noid:" + hashlib.sha256(raw.encode()).hexdigest()[:24]
 
 
+def _hkey(h: HumanMsg) -> str:
+    if h.uid:
+        return h.uid
+    raw = "|".join(map(str, (h.project, h.session, h.ts and h.ts.isoformat(), h.tagged)))
+    return "noid:" + hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
 def fix_days(con: sqlite3.Connection, tz: tzinfo | None = None) -> int:
     """시각(ts)이 있는 행의 day를 tz(기본: 이 PC 시간대) 날짜로 다시 맞춘다. 바꾼 행 수를 돌려준다."""
     changed = []
@@ -106,6 +126,16 @@ def ingest(root: Path, path: Path | None = None, project: str | None = None, tz:
                 "ON CONFLICT(project, cwd) DO UPDATE SET n = max(n, excluded.n)",
                 [(proj, cwd, n) for cwd, n in counter.items()],
             )
+        con.executemany(
+            "INSERT OR IGNORE INTO humans (uid, project, session, ts, tagged) VALUES (?, ?, ?, ?, ?)",
+            [(_hkey(h), h.project, h.session, h.ts.isoformat() if h.ts else None, int(h.tagged))
+             for h in result.humans],
+        )
+        con.executemany(  # 기록이 지워져 덜 세어도 줄지 않게 큰 값을 둔다
+            "INSERT INTO sessions (session, spawns) VALUES (?, ?) "
+            "ON CONFLICT(session) DO UPDATE SET spawns = max(spawns, excluded.spawns)",
+            list(result.spawns.items()),
+        )
         after = con.execute("SELECT COUNT(*) FROM usage").fetchone()[0]
         fixed = fix_days(con, tz)
         con.execute(
@@ -155,6 +185,18 @@ def load_result(
                    ts=when, run=run, mid=mid)
         )
     projects = {r.project for r in result.records}
+    hsql, hargs = "SELECT project, session, ts, tagged, uid FROM humans", []
+    if terms:
+        hsql += " WHERE (" + " OR ".join("instr(lower(project), ?) > 0" for _ in terms) + ")"
+        hargs = list(terms)
+    for proj, session, ts, tagged, uid in con.execute(hsql + " ORDER BY ts", hargs):
+        when = datetime.fromisoformat(ts) if ts else None
+        if in_bounds(when, since, until):
+            result.humans.append(HumanMsg(session=session, ts=when, tagged=bool(tagged), uid=uid, project=proj))
+    sessions = {r.session for r in result.records}
+    for session, spawns in con.execute("SELECT session, spawns FROM sessions"):
+        if session in sessions and spawns:
+            result.spawns[session] = spawns
     for proj, cwd, n in con.execute("SELECT project, cwd, n FROM cwds"):
         if proj in projects:
             result.cwds.setdefault(proj, Counter())[cwd] = n

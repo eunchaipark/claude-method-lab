@@ -21,8 +21,8 @@ def rec(agent, total, session="s1", day="2026-11-20", cache_read=None):
     return Record(project="p", session=session, day=day, agent=agent, tokens=(0, 0, total - cr, cr))
 
 
-def one(v, records):
-    res = ScanResult(records=records)
+def one(v, records, spawns=None):
+    res = ScanResult(records=records, spawns=spawns or {})
     return summarize(v, res, None), breakdown(v.name, res)
 
 
@@ -53,9 +53,13 @@ def test_read_criteria_from_v4_doc():
         "정확성: 다시 손댄 비율", "정확성: 첫 push 초록 비율", "속도: 요청 하나 걸린 시간",
         "토큰: 만들기 커밋 1개당 토큰", "토큰: 총괄 세션 몫", "토큰: 하루 토큰",
     ]
-    # 세 축 이름 앞붙이를 달아도 토큰 줄은 제 지표로, 아직 없는 속도·정확성 줄은 지표 없음으로 간다
+    # 세 축 이름 앞붙이를 달아도 줄마다 제 지표로 (속도·정확성은 세 축 재기, 총괄은 다른 세션을 띄운 세션 몫)
     metrics = [retro._criterion_metric(r["name"], list(retro.DEFAULT_CRITERIA)) for r in rows]
-    assert metrics == [None, None, None, "tokens_per_build_commit", "long_main_share", "tokens_per_day"]
+    assert metrics == ["rework_ratio", "first_push_green", "request_minutes_median", "tokens_per_build_commit",
+                       "lead_share", "tokens_per_day"]
+    # 목표 칸도 모두 규칙으로 읽힌다
+    assert [retro.parse_target(r["target"]) for r in rows][:3] == [
+        ("<=", pytest.approx(0.10)), (">=", pytest.approx(0.90)), ("<=", pytest.approx(14))]
     assert retro.read_criteria(DOCS / "v3.md") == []  # v3에는 표가 없다
     assert retro.read_criteria(DOCS / "nope.md") == []
 
@@ -205,6 +209,11 @@ def test_cli_adopt_dry_run_then_yes(capsys, tmp_path, monkeypatch):
                         demo.demo_result(since, until, project))
     save_versions([Version("v1 검토 많이", "2026-11-16", "2026-11-19"),
                    Version("v2 직접 작게", "2026-11-20", None, note="세션 하나")])
+    # 데모 숫자에 늘 걸리는 규칙 하나 (데모 기록에는 세션을 띄운 총괄이 없어 기본 규칙이 안 걸릴 수 있다)
+    retro.remedies_path().parent.mkdir(parents=True, exist_ok=True)
+    retro.remedies_path().write_text(json.dumps({"remedies": [
+        {"name": "always", "metric": "tokens", "op": ">", "value": 0, "title": "시험 규칙", "do": "시험", "why": "x"}]}),
+        encoding="utf-8")
     nxt = tmp_path / "NEXT.md"
     nxt.write_text("방법론 **v2 직접 작게**(11-20부터): 세션 하나.\n", encoding="utf-8")
     assert main(["retro", "v2", "--root", str(tmp_path), "--json"]) == 0
@@ -235,9 +244,9 @@ def test_web_retro_demo():
 
 
 def test_long_sessions_count_every_lead():
-    # v3처럼 총괄이 둘(45%·25%)이면 가장 큰 칸(45%)만이 아니라 둘을 합쳐(70%) 본다
+    # v3처럼 총괄이 둘(45%·25%, 둘 다 다른 세션을 띄움)이면 가장 큰 칸(45%)만이 아니라 둘을 합쳐(70%) 본다
     row, bd = one(V3, [rec("main", 450, "s1"), rec("main", 250, "s2"), rec("main", 150, "s3"),
-                       rec("main", 150, "s4")])
+                       rec("main", 150, "s4")], spawns={"s1": 3, "s2": 1})
     assert retro.long_sessions(bd) == (pytest.approx(0.7), 2)
     r = retro.build(V3, None, row, bd, None, None, [], None)
     assert r["candidates"][0]["rule"] == "lead_rotate"

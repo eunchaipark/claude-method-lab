@@ -1,7 +1,7 @@
 // 한 화면, 질문 순서로: ① 한 줄 결론 ② 방법론 버전 비교 ③ 구조와 병목 ④ 세부 숫자(접어 둠) ⑤ 피드백.
 // 낱말은 words.ts, 숫자 꼴은 format.ts 하나로. 빨강은 병목만 뜻한다.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { api, type Breakdown, type Feedback, type Filter, type Kind, type Project, type Results, type Row, type Summary, type VersionRow } from "./api";
+import { api, type Axis, type Breakdown, type Feedback, type Filter, type Kind, type Project, type Results, type Row, type Summary, type VersionRow } from "./api";
 import { describe, FilterBar, readFilter, sameFilter, versionFilter, writeFilter } from "./Filter";
 import { Bar, Legend, TOKEN_SERIES, type Series } from "./Bar";
 import { amount, change, pct } from "./format";
@@ -219,13 +219,51 @@ function Metric({ label, value, max, before }: { label: string; value: number | 
   );
 }
 
+// 세 축 칸: 주 지표 큰 숫자 + 앞 버전과 견준 한 낱말(좋아짐·같음·나빠짐, ±15% 안은 같음)
+function axisValue(a: Axis): string {
+  if (a.now == null) return "못 잼";
+  if (a.metric === "request_minutes_median") return `${Math.round(a.now)}분`;
+  if (a.metric === "rework_ratio") return `${(100 * a.now).toFixed(0)}%`;
+  return amount(a.now);
+}
+
+const AXIS_NAME: Record<string, string> = {
+  accuracy: "정확성 · 다시 손댄 비율",
+  speed: "속도 · 요청 하나 걸린 시간",
+  tokens: "토큰 · 만들기 커밋 1개당",
+};
+
+function AxisTiles({ v }: { v: VersionRow }) {
+  if (!v.axes) return null;
+  const vd = v.verdict;
+  return (
+    <>
+      <div className="axes">
+        {v.axes.map((a) => (
+          <div className="axis" key={a.axis}>
+            <span className="label">{AXIS_NAME[a.axis] ?? a.label}</span>
+            <span className="value">{axisValue(a)}</span>
+            <span className={`word ${a.status ?? "none"}`}>{a.before == null && a.now != null ? "첫 값" : a.status_label}</span>
+          </div>
+        ))}
+      </div>
+      {vd && (
+        <p className="vverdict" title={vd.why}>
+          판정 <b>{vd.label}</b>
+          {vd.lean_label ? ` (지금 숫자로는 ${vd.lean_label} 쪽)` : ""} · <span className="muted">{vd.why}</span>
+        </p>
+      )}
+    </>
+  );
+}
+
 function VersionsCard({ rows, focus }: { rows: VersionRow[]; focus: VersionRow | null }) {
   const maxDay = Math.max(0, ...rows.map((r) => r.tokens_per_day ?? 0));
   const maxBuild = Math.max(0, ...rows.map((r) => r.tokens_per_build_commit ?? 0));
   return (
     <section className="card" id="versions">
       <h2>방법론 버전 비교</h2>
-      <p className="sub">버전마다 무엇을 바꿨고, 토큰이 얼마나 들었나. 막대가 짧을수록 적게 썼다. ▼▲는 바로 앞 버전과 견준 값.</p>
+      <p className="sub">버전마다 무엇을 바꿨고, 세 축(정확성·속도·토큰)이 바로 앞 버전보다 어땠나. ±15% 안은 같음, 만들기 커밋 10개·온전한 날 3일 전은 보류. 막대가 짧을수록 적게 썼다.</p>
       <div className="vlist">
         {rows.map((v, i) => {
           const before = rows[i - 1];
@@ -239,6 +277,7 @@ function VersionsCard({ rows, focus }: { rows: VersionRow[]; focus: VersionRow |
                 </span>
               </div>
               {v.note && <p className="vnote">{v.note}</p>}
+              <AxisTiles v={v} />
               <Metric label={W.perDay} value={v.tokens_per_day} max={maxDay} before={before?.tokens_per_day} />
               <Metric label="만들기 커밋 1개당" value={v.tokens_per_build_commit} max={maxBuild} before={before?.tokens_per_build_commit} />
               <p className="vfoot">

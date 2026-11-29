@@ -37,7 +37,8 @@ def test_join_has_column_for_each_kind():
     commits = [Commit(when, "review", 1, 0), Commit(when, "ops", 2, 0), Commit(when, "gone", 1, 1)]
     rows, total = join([], commits, "day")
     # 규칙에 없는 종류(규칙을 지운 뒤 남은 것)도 칸이 생기고, other는 맨 끝
-    assert kind_keys(total) == ["build", "cleanup", "docs", "design", "review", "ops", "gone", "other"]
+    assert kind_keys(total) == ["revert", "build", "cleanup", "docs", "design", "fix", "review", "ops", "gone",
+                                "other"]
     assert total["review"] == total["ops"] == total["gone"] == 1
 
 

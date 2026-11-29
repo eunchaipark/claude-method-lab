@@ -32,8 +32,8 @@ COMMITS_TTL = 60.0  # 초: 같은 git 폴더의 커밋 목록을 다시 읽지 �
 class Source:
     """숫자를 어디서 읽나: DB(기본) 또는 --demo의 가짜 기록."""
 
-    def __init__(self, db: Path | None = None, demo: bool = False, repo: Path | None = None):
-        self.db, self.demo, self.repo = db, demo, repo
+    def __init__(self, db: Path | None = None, demo: bool = False, repo: Path | None = None, network: bool = True):
+        self.db, self.demo, self.repo, self.network = db, demo, repo, network
         self._demo_feedback = fb.demo_feedback() if demo else None
         self._commits: dict[Path, tuple[float, list]] = {}  # git log은 한 번에 10초 넘게 걸려 잠깐 둔다
 
@@ -65,6 +65,15 @@ class Source:
             return None
         self._commits[path] = (time.monotonic(), commits)
         return commits
+
+    def actions(self, result: ScanResult, repo: str | None = None):
+        """sha → 첫 Actions 결과 (actions.load, 1시간 캐시). 저장소를 모르거나 못 부르면 None."""
+        if self.demo:
+            return None
+        from .actions import load
+
+        path = Path(repo) if repo else self.repo or guess_repo(result)
+        return load(path, network=self.network) if path else None
 
     def versions(self) -> list[Version]:
         return demo_versions() if self.demo else load_versions()
@@ -109,8 +118,9 @@ def _bound(s: str | None) -> Bound | None:
         raise HTTPException(422, f"bad date or time: {s!r} (YYYY-MM-DD or YYYY-MM-DD HH:MM)") from None
 
 
-def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = None) -> FastAPI:
-    src = Source(db, demo, repo)
+def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = None,
+               network: bool = True) -> FastAPI:
+    src = Source(db, demo, repo, network)
     app = FastAPI(title="ccusage-lens", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 
     @app.get("/api/summary")
@@ -150,12 +160,14 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
 
     @app.get("/api/versions")
     def versions():
-        """방법론 버전 비교 (compare --json의 versions와 같은 꼴)."""
+        """방법론 버전 비교 (compare --json의 versions와 같은 꼴, 앞 버전 대비 세 축 axes·verdict 포함)."""
+        from .axes import attach
+
         rows = []
         for v in src.versions():
             result = src.result(v.since_bound(), v.until_bound(), v.project)
-            rows.append(summarize(v, result, src.commits(result, v.repo)))
-        return {"versions": rows}
+            rows.append(summarize(v, result, src.commits(result, v.repo), src.actions(result, v.repo)))
+        return {"versions": attach(rows)}
 
     @app.get("/api/versions/{name}/breakdown")
     def version_breakdown(name: str):
@@ -179,6 +191,7 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
             lambda x: src.result(x.since_bound(), x.until_bound(), x.project),
             lambda res, x: src.commits(res, x.repo),
             src.feedback(), None if src.demo else retro.docs_dir_default(),
+            lambda res, x: src.actions(res, x.repo),
         )
         return {**retro.public(r), "markdown": retro.markdown(r)}
 

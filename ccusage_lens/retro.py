@@ -1,7 +1,8 @@
 """버전 회고: 지금 버전과 앞 버전의 숫자를 규칙에 대 보고 병목·개선 후보·성공 기준 달성 여부를 낸다.
 
 모델을 부르지 않는다(토큰 0). 재료는 셋이다.
-- 숫자: versions.summarize(토큰·하루 토큰·만들기 커밋 1개당 토큰·커밋 종류)와 structure.breakdown(칸별 몫·병목).
+- 숫자: versions.summarize(토큰·하루 토큰·만들기 커밋 1개당 토큰·커밋 종류·세 축 지표)와
+  structure.breakdown(칸별 몫·병목). 세 축(속도·정확성·토큰) 판정은 axes.judge — 평가 틀은 docs/methods/README.md.
 - 성공 기준: docs/methods/<vN>.md의 '성공 기준' 표. 표의 기준 이름을 낱말로 지표에 잇고, 목표 칸의
   "30% 이하"·"0.79억보다 낮게"·"v3보다 낮게"를 규칙으로 읽는다. 표가 없으면 '기준 없음'.
 - 처방 규칙표: 병목 → 처방. 기본값은 아래 DEFAULT_REMEDIES, ~/.ccusage-lens/remedies.json으로 더하거나
@@ -42,8 +43,23 @@ METRICS = {
     "top_share": "병목 칸 몫",
     "long_main_share": "오래 산 세션 몫",
     "long_main_count": "오래 산 세션 수",
+    # 세 축 (axes.py)
+    "request_minutes_median": "요청 하나 걸린 시간(중앙값)",
+    "active_hours": "기계 시간",
+    "turns_per_build_commit": "만들기 커밋 1개당 턴",
+    "build_commits_per_active_hour": "기계 시간 1시간당 만들기 커밋",
+    "rework_ratio": "다시 손댄 비율",
+    "first_push_green": "첫 push Actions 초록",
+    "followups_per_request": "요청 하나에 덧붙인 메시지",
+    "review_first_pass": "첫 검토 통과율",
+    "avg_context_per_turn": "턴당 평균 문맥",
+    "lead_share": "총괄 세션 몫",
 }
-SHARE_METRICS = {"cache_read_share", "main_share", "subagent_share", "top_share", "long_main_share"}
+SHARE_METRICS = {"cache_read_share", "main_share", "subagent_share", "top_share", "long_main_share",
+                 "rework_ratio", "first_push_green", "review_first_pass", "lead_share"}
+AXIS_KEYS = ("request_minutes_median", "active_hours", "turns_per_build_commit", "build_commits_per_active_hour",
+             "rework_ratio", "first_push_green", "followups_per_request", "review_first_pass",
+             "avg_context_per_turn", "lead_share")
 
 
 @dataclass
@@ -60,10 +76,10 @@ class Remedy:
 
 # 위에서부터 중요한 순. 걸린 것 가운데 위 3개가 개선 후보가 된다.
 DEFAULT_REMEDIES = (
-    # 오래 산 세션 = 메인 대화 혼자 병목 기준(20%)을 넘게 쓴 세션. 그 합이 절반을 넘으면 나눠 주는 쪽이 만드는 쪽보다 크다.
-    Remedy("lead_rotate", "long_main_share", ">", 0.5, "총괄도 교대",
+    # 총괄 = 다른 세션을 띄운 세션(없으면 메인 대화가 가장 큰 세션). 그 몫이 절반을 넘으면 나눠 주는 쪽이 만드는 쪽보다 크다.
+    Remedy("lead_rotate", "lead_share", ">", 0.5, "총괄도 교대",
            "총괄 세션도 요청 하나만 맡고 NEXT.md 한 쪽 남기고 닫는다. 새 요청은 새 세션, 문맥 40%면 교대.",
-           "메인 대화 혼자 20%를 넘게 쓴 오래 산 세션이 모두 {pct} — 나눠 주는 쪽(총괄)이 오래 살아 문맥을 답마다 다시 읽었다."),
+           "총괄 세션(다른 세션을 띄운 세션)이 {pct} — 나눠 주는 쪽이 오래 살아 문맥을 답마다 다시 읽었다."),
     Remedy("short_context", "cache_read_share", ">", 0.95, "문맥 짧게",
            "세션을 짧게 끊고, 시작할 때 읽어 들이는 파일을 줄인다(인계 한 쪽만).",
            "토큰의 {pct}가 다시 읽은 양 — 같은 문맥을 거듭 읽는다."),
@@ -89,7 +105,10 @@ DEFAULT_REMEDIES = (
 
 # 성공 기준 표의 기준 이름 → 지표 (위에서부터 처음 맞는 낱말)
 DEFAULT_CRITERIA = (
-    {"match": "총괄", "metric": "long_main_share"},
+    {"match": "요청 하나", "metric": "request_minutes_median"},
+    {"match": "다시 손댄", "metric": "rework_ratio"},
+    {"match": "첫 push", "metric": "first_push_green"},
+    {"match": "총괄", "metric": "lead_share"},
     {"match": "하루 토큰", "metric": "tokens_per_day"},
     {"match": "만들기 커밋", "metric": "tokens_per_build_commit"},
     {"match": "다시 읽", "metric": "cache_read_share"},
@@ -181,6 +200,7 @@ def flat_metrics(row: dict | None, bd: dict | None, prev_row: dict | None, prev_
             "agent_kinds": len([k for k, t in row["agents"].items() if k != MAIN_AGENT and t]),
             "start_cost_per_run": a.get("start_cost_per_run"),
             "cleanup_to_build": a.get("cleanup_to_build"),
+            **{k: row.get(k) for k in AXIS_KEYS},
         })
     if bd and bd["tokens"]:
         prev_nodes = (prev_bd or {}).get("nodes", {}) if prev_bd and prev_bd["tokens"] else None
@@ -251,6 +271,14 @@ def show(metric: str, v: float | None) -> str:
         return f"{v:.2f}배"
     if metric == "agent_kinds":
         return f"{int(v)}종"
+    if metric == "request_minutes_median":
+        return f"{v:.0f}분"
+    if metric == "active_hours":
+        return f"{v:.1f}시간"
+    if metric == "turns_per_build_commit":
+        return f"{v:.0f}턴"
+    if metric in ("build_commits_per_active_hour", "followups_per_request"):
+        return f"{v:.1f}개"
     return amount(v)
 
 
@@ -283,11 +311,11 @@ def run_remedies(m: dict, remedies: list[Remedy], labels: dict | None = None, li
 # ---------- 성공 기준 ----------
 
 _CMP = (
-    (r"이하", "<="), (r"미만", "<"), (r"보다\s*(?:낮게|작게|적게)", "<"), (r"아래", "<"),
+    (r"이하", "<="), (r"미만", "<"), (r"보다\s*(?:낮게|작게|적게|짧게)", "<"), (r"아래", "<"),
     (r"이상", ">="), (r"초과", ">"), (r"보다\s*(?:높게|크게|많게)", ">"), (r"넘게", ">"),
 )
-_UNITS = {"%": 0.01, "억": 1e8, "만": 1e4, "": 1.0}
-_NUM = r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(%|억|만)?\s*"
+_UNITS = {"%": 0.01, "억": 1e8, "만": 1e4, "분": 1.0, "": 1.0}  # 분은 지표가 분 단위라 그대로
+_NUM = r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)\s*(%|억|만|분)?\s*"
 
 
 def parse_target(text: str) -> tuple[str, float | None] | None:
@@ -418,13 +446,24 @@ def build(v, prev, row: dict, bd: dict, prev_row: dict | None, prev_bd: dict | N
     criteria["met"] = sum(judged)
     criteria["judged"] = len(judged)
 
+    from .axes import judge
+
+    axes, verdict = judge(m, prev_m, (commits or {}).get("build") if commits else None, row.get("counted_days"))
+    for a in axes:
+        a["now_shown"], a["before_shown"] = show(a["metric"], a["now"]), show(a["metric"], a["before"])
+    side = {}
+    for k in AXIS_KEYS:
+        before = prev_m.get(k) if prev_m else None
+        side[k] = {"label": METRICS[k], "now": m.get(k), "before": before,
+                   "now_shown": show(k, m.get(k)), "before_shown": show(k, before)}
+
     hot = [{"id": h, "label": labels.get(h, h), "share": bd["nodes"][h]["share"], "total": bd["nodes"][h]["total"]}
            for h in bd["hot"]]
     fb_rows = [asdict(f) for f in feedback_for(v, feedback)]
     out = {
         "version": _vinfo(v), "previous": _vinfo(prev),
         "active_days": row.get("active_days"), "counted_days": row.get("counted_days"), "commits": commits,
-        "numbers": numbers, "nodes": node_rows, "hot": hot, "hot_share": bd["hot_share"],
+        "numbers": numbers, "axes": axes, "verdict": verdict, "axis_metrics": side, "nodes": node_rows, "hot": hot, "hot_share": bd["hot_share"],
         "criteria": criteria, "candidates": candidates, "matched": len(hits),
         "feedback": fb_rows,
         "next_name": next_version_name(v.name, candidates[0]["title"]) if candidates else None,
@@ -575,6 +614,7 @@ def markdown(r: dict, polished: str | None = None) -> str:
         before = "-" if n["before"] is None else f"{100 * n['before']:.1f}%"
         out.append(f"| {name} | {before} | {100 * n['share']:.1f}% | {_delta(n['delta'])} |")
 
+    out += axes_markdown(r, pk)
     out += ["", "## 성공 기준", ""]
     cr = r["criteria"]
     if not cr["rows"]:
@@ -613,6 +653,22 @@ def markdown(r: dict, polished: str | None = None) -> str:
     if polished:
         out += ["", "## 다듬은 글 (`--polish`, claude -p)", "", polished.strip()]
     return "\n".join(out) + "\n"
+
+
+def axes_markdown(r: dict, pk: str) -> list[str]:
+    """'세 축' 절: 축마다 주 지표 앞·지금·좋아짐/같음/나빠짐, 판정, 보조 지표."""
+    v, vd = r["version"], r["verdict"]
+    out = ["", f"## 세 축 ({pk} 대비, ±15% 안은 같음)", "",
+           f"| 축 | 주 지표 | {pk} | {v['key']} | 견줌 |", "|---|---|---:|---:|---|"]
+    for a in r["axes"]:
+        out.append(f"| {a['label']} | {METRICS[a['metric']]} | {a['before_shown']} | {a['now_shown']} | "
+                   f"{a['status_label']} |")
+    lean = f" — 지금 숫자로는 {vd['lean_label']} 쪽" if vd.get("lean_label") else ""
+    out += ["", f"**판정: {vd['label']}** ({vd['why']}){lean}. 우선순위 정확성 > 속도 > 토큰, "
+            "규칙은 docs/methods/README.md.", "", "보조 지표:", "", f"| 지표 | {pk} | {v['key']} |", "|---|---:|---:|"]
+    for k, n in r["axis_metrics"].items():
+        out.append(f"| {n['label']} | {n['before_shown']} | {n['now_shown']} |")
+    return out
 
 
 def public(r: dict) -> dict:
@@ -708,10 +764,12 @@ def adopt_plan(r: dict, n: int, versions: list, next_md: str | None, today: date
 
 # ---------- 모으기 (명령줄·웹이 같이 씀) ----------
 
-def for_version(v, versions: list, result_of, commits_of, feedback: list, docs: Path | None) -> dict:
+def for_version(v, versions: list, result_of, commits_of, feedback: list, docs: Path | None,
+                actions_of=None) -> dict:
     """버전 v와 그 앞 버전의 기록을 읽어 회고 한 벌을 만든다.
 
-    result_of(version) → ScanResult, commits_of(result, version) → 커밋 목록 또는 None.
+    result_of(version) → ScanResult, commits_of(result, version) → 커밋 목록 또는 None,
+    actions_of(result, version) → sha: 첫 Actions 결과 또는 None(없으면 첫 push 초록은 '못 잼').
     """
     from .structure import breakdown, load_structure
     from .versions import summarize
@@ -721,7 +779,8 @@ def for_version(v, versions: list, result_of, commits_of, feedback: list, docs: 
 
     def one(x):
         res = result_of(x)
-        return summarize(x, res, commits_of(res, x)), breakdown(x.name, res, st)
+        acts = actions_of(res, x) if actions_of else None
+        return summarize(x, res, commits_of(res, x), acts), breakdown(x.name, res, st)
 
     row, bd = one(v)
     prow, pbd = one(prev) if prev else (None, None)

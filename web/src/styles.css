@@ -136,6 +136,14 @@ svg.bar { display: block; width: 100%; height: 12px; overflow: visible; }
 .vnote { color: var(--ink2); }
 .metric { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) 9em; align-items: center; gap: 12px; }
 .mlabel { color: var(--ink2); }
+.axes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.axis { background: var(--bg); border-radius: 8px; padding: 8px 10px; display: grid; gap: 2px; min-width: 0; }
+.axis .label { color: var(--ink2); overflow-wrap: anywhere; }
+.axis .value { font-size: var(--fs-m); font-weight: 700; font-variant-numeric: tabular-nums; }
+.axis .word { color: var(--muted); }
+.axis .word.worse { color: var(--ink); font-weight: 600; }
+.axis .word.better { color: var(--ink); }
+.vverdict { color: var(--ink2); }
 .mval { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .delta { color: var(--muted); margin-left: 8px; }
 .vfoot { color: var(--muted); }
@@ -256,6 +264,8 @@ button.srow:hover { border-color: var(--ink); }
 
 /* 좁은 화면 */
 @media (max-width: 600px) {
+  .axes { grid-template-columns: 1fr; }
+  .axis { grid-template-columns: minmax(0, 1fr) auto auto; align-items: baseline; column-gap: 10px; }
   .struct-wide { display: none; }
   .struct-narrow { display: block; }
   .card { padding: 16px 14px; }
