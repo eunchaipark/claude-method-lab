@@ -27,8 +27,10 @@ const vEnd = (v: VersionRow) => v.until ?? v.last_day;
 const vPeriod = (v: VersionRow) => `${vStart(v)?.slice(5) ?? "…"} ~ ${vEnd(v)?.slice(5) ?? "지금"}`;
 
 // 피드백은 프로젝트를 모르니 기간만 본다: 버전은 기간이 겹치면, 버전 밖 피드백은 적은 날(또는 그 기간)이 들면 보인다.
+// 경계에 시각이 붙어도(YYYY-MM-DD HH:MM) 날짜 앞 10자로 견준다.
 function overlaps(since: string | null, until: string | null, f: Filter): boolean {
-  return !((f.until && since && since > f.until) || (f.since && until && until < f.since));
+  const s = since?.slice(0, 10), u = until?.slice(0, 10), fs = f.since.slice(0, 10), fu = f.until.slice(0, 10);
+  return !((fu && s && s > fu) || (fs && u && u < fs));
 }
 
 function kindSeries(kinds: Kind[], seen: string[]): Series[] {
@@ -233,7 +235,7 @@ function VersionsCard({ rows, focus }: { rows: VersionRow[]; focus: VersionRow |
               <div className="vhead">
                 <b>{v.name}</b>
                 <span className="muted">
-                  {vPeriod(v)} · {v.active_days}일
+                  {vPeriod(v)} · {v.counted_days ?? v.active_days}일
                 </span>
               </div>
               {v.note && <p className="vnote">{v.note}</p>}

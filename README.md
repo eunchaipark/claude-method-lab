@@ -67,7 +67,7 @@ docker compose up --build    # http://127.0.0.1:8765
 | `ccusage-lens --by project\|session\|day\|agent` | 그 기준으로 묶은 표(입력·출력·캐시 쓰기·캐시 읽기 토큰). `--top N`(0이면 전부) |
 | `ccusage-lens report` | 그래프가 든 HTML 한 파일. 기본 위치 `~/ccusage-lens-report.html`, `--out`으로 바꿈. `--no-commits`면 결과 칸을 뺌 |
 | `ccusage-lens commits --by day\|session` | 토큰 옆에 커밋 수·종류·더한/뺀 줄, 만들기 커밋 1개당 토큰 |
-| `ccusage-lens version add 이름 --since … --until … --note "…"` | 방법론 버전을 적어 둔다(저장소 밖 `~/.ccusage-lens/versions.json`). `version list`·`version remove` |
+| `ccusage-lens version add 이름 --since … --until … --note "…"` | 방법론 버전을 적어 둔다(저장소 밖 `~/.ccusage-lens/versions.json`). `version list`·`version remove`. 기간은 `YYYY-MM-DD`(그날 전체, 예전 그대로) 또는 `"YYYY-MM-DD HH:MM"`·`YYYY-MM-DDTHH:MM`(로컬 시간대, Docker는 `TZ`; `--until 17:59`는 17:59:59까지)로, 응답 하나하나와 커밋의 시각으로 거른다(`--since`·`--until`을 받는 다른 명령·웹 API도 같다). 하루 토큰의 일수는 시각 경계로 잘린 날을 **시간/24**로 센다(18:00부터면 그날 0.25일) — 걸친 날 수로 세면 같은 날을 앞뒤 버전이 1일씩 두 번 세어 짧게 걸친 쪽 하루 토큰이 터무니없이 작아지고, 시간/24면 두 버전의 그날 몫이 합쳐 1일이 된다 |
 | `ccusage-lens kind add 이름 --match '정규식' --label 보고서이름` | 커밋 종류를 더하거나 기본 종류의 규칙을 바꾼다(저장소 밖 `~/.ccusage-lens/kinds.json`). 표·보고서·버전 비교가 종류 수만큼 칸을 늘린다. `kind list`·`kind remove` |
 | `ccusage-lens feedback add "글" --by 사용자\|claude --tag 읽기 --version 이름` | 피드백을 적는다(저장소 밖 `~/.ccusage-lens/feedback.json`). `feedback list`·`feedback remove f3`. 보고서 '피드백' 칸에 버전별 타임라인으로 나온다 |
 | `ccusage-lens analyze [--each-version] [--save]` | 숫자를 규칙에 대 보고 발견을 근거 숫자와 함께 낸다(읽기 과다·총괄 문맥·하위 에이전트 몫·에이전트 시작 비용·넘김 비용). `--save`면 Claude 피드백으로 저장(같은 것은 한 번). 규칙은 `rule list`로 보고 `~/.ccusage-lens/rules.json`으로 더하거나 바꾼다 |
@@ -113,8 +113,8 @@ docker compose up --build    # http://127.0.0.1:8765
 |---|---|---|---|---|---|
 | v1 분업 | 11-17 ~ 11-23 | 총괄 + 역할 에이전트, 명세 먼저, 파일 주인, 검토 둘 | 1.12억 | 37% · 28% | [v1](docs/methods/v1.md) · `method-v1` |
 | v2 경량화 | 11-24 ~ 11-27 | 검토 하나·높음 중간만 반려, 작업 쌍 측정, 구조는 그대로 | 1.30억 | 42% · 31% | [v2](docs/methods/v2.md) · `method-v2` |
-| v3 세션 하나 | 11-28 ~ 11-29 | 세션 하나가 직접, 단계마다 새 세션, 문서는 README | 0.79억 | 13% · 30% | [v3](docs/methods/v3.md) |
-| v4 총괄도 교대 | 11-30 ~ | 총괄 세션도 단계 하나만 맡고 NEXT.md 남기고 닫음, 문맥 40%면 교대 | (진행 중) | – | [v4](docs/methods/v4.md) |
+| v3 세션 하나 | 11-28 ~ 11-29 17:59 | 세션 하나가 직접, 단계마다 새 세션, 문서는 README | 0.98억 (시각 경계로 다시 잰 값, 날짜 경계일 때 0.79억) | 13% · 30% | [v3](docs/methods/v3.md) |
+| v4 총괄도 교대 | 11-29 18:00 ~ | 총괄 세션도 단계 하나만 맡고 NEXT.md 남기고 닫음, 문맥 40%면 교대 | (진행 중) | – | [v4](docs/methods/v4.md) |
 
 v2는 '가볍게' 하려 했지만 하루 토큰이 오히려 늘었다 — 규칙 몇 개가 아니라 에이전트 수 × 문서 크기 × 넘김 횟수가 비용의 뿌리였다([v2](docs/methods/v2.md) '배운 것').
 

@@ -21,7 +21,7 @@ from . import feedback as fb
 from .analyze import metrics, run_rules, save_findings
 from .kinds import load_kinds
 from .outcome import guess_repo, join
-from .reader import ScanResult, group, totals
+from .reader import Bound, ScanResult, fmt_bound, group, parse_bound, totals
 from .structure import breakdown
 from .versions import Version, demo_versions, load_versions, summarize
 
@@ -96,7 +96,17 @@ class FeedbackIn(BaseModel):
 
 
 def _iso(d: date | None) -> str | None:
-    return d.isoformat() if d else None
+    return fmt_bound(d)
+
+
+def _bound(s: str | None) -> Bound | None:
+    """주소의 since·until: 'YYYY-MM-DD'(그날 전체) 또는 'YYYY-MM-DD HH:MM'·'YYYY-MM-DDTHH:MM'(로컬 시각)."""
+    if not s:
+        return None
+    try:
+        return parse_bound(s)
+    except ValueError:
+        raise HTTPException(422, f"bad date or time: {s!r} (YYYY-MM-DD or YYYY-MM-DD HH:MM)") from None
 
 
 def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = None) -> FastAPI:
@@ -104,8 +114,9 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
     app = FastAPI(title="ccusage-lens", docs_url="/api/docs", openapi_url="/api/openapi.json", redoc_url=None)
 
     @app.get("/api/summary")
-    def summary(since: date | None = None, until: date | None = None, project: str | None = None):
+    def summary(since: str | None = None, until: str | None = None, project: str | None = None):
         """맨 위 숫자와 에이전트별·날짜별·프로젝트별 합 (명령줄 --by와 같은 줄)."""
+        since, until = _bound(since), _bound(until)
         result = src.result(since, until, project)
         agents = group(result.records, "agent")
         return {
@@ -127,8 +138,9 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
         return {"projects": [{"name": r["key"], "messages": r["messages"]} for r in rows]}
 
     @app.get("/api/results")
-    def results(since: date | None = None, until: date | None = None, project: str | None = None):
+    def results(since: str | None = None, until: str | None = None, project: str | None = None):
         """결과(git 커밋): 날짜별 토큰·커밋 종류·바뀐 줄. 저장소를 모르면 available=false."""
+        since, until = _bound(since), _bound(until)
         result = src.result(since, until, project)
         commits = src.commits(result)
         if commits is None:
@@ -141,7 +153,7 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
         """방법론 버전 비교 (compare --json의 versions와 같은 꼴)."""
         rows = []
         for v in src.versions():
-            result = src.result(v.since_date(), v.until_date(), v.project)
+            result = src.result(v.since_bound(), v.until_bound(), v.project)
             rows.append(summarize(v, result, src.commits(result, v.repo)))
         return {"versions": rows}
 
@@ -151,7 +163,7 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
         v = next((v for v in src.versions() if v.name == name), None)
         if v is None:
             raise HTTPException(404, "no such version")
-        return breakdown(v.name, src.result(v.since_date(), v.until_date(), v.project))
+        return breakdown(v.name, src.result(v.since_bound(), v.until_bound(), v.project))
 
     @app.get("/api/versions/{name}/retro")
     def version_retro(name: str):
@@ -164,7 +176,7 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
             raise HTTPException(404, "no such version")
         r = retro.for_version(
             v, versions,
-            lambda x: src.result(x.since_date(), x.until_date(), x.project),
+            lambda x: src.result(x.since_bound(), x.until_bound(), x.project),
             lambda res, x: src.commits(res, x.repo),
             src.feedback(), None if src.demo else retro.docs_dir_default(),
         )
@@ -198,16 +210,17 @@ def create_app(db: Path | None = None, demo: bool = False, repo: Path | None = N
             Version(name="(기간)", since=_iso(since), until=_iso(until), project=project)]
         out = []
         for v in targets:
-            result = src.result(v.since_date(), v.until_date(), v.project)
-            m = metrics(result, src.commits(result, v.repo), v.since_date(), v.until_date())
+            result = src.result(v.since_bound(), v.until_bound(), v.project)
+            m = metrics(result, src.commits(result, v.repo), v.since_bound(), v.until_bound())
             out.append({"version": None if v.name == "(기간)" else v.name, "since": v.since, "until": v.until,
                         "metrics": m, "findings": run_rules(m)})
         return out
 
     @app.get("/api/analyze")
-    def analyze(each_version: bool = False, since: date | None = None, until: date | None = None,
+    def analyze(each_version: bool = False, since: str | None = None, until: str | None = None,
                 project: str | None = None):
         """숫자를 규칙에 대 본 발견 (analyze --json의 analyses와 같은 꼴)."""
+        since, until = _bound(since), _bound(until)
         return {"analyses": _analyses(each_version, since, until, project)}
 
     @app.post("/api/analyze/save")

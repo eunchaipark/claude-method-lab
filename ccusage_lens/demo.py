@@ -9,7 +9,7 @@ import random
 from datetime import date, datetime, timedelta
 
 from .gitlog import Commit
-from .reader import MAIN_AGENT, Record, ScanResult, Stats, matches_project
+from .reader import MAIN_AGENT, Record, ScanResult, Stats, in_bounds, matches_project
 
 FIRST_DAY = date(2026, 11, 16)
 DAYS = 7
@@ -35,10 +35,6 @@ DAY_PLAN = (
     (120, (5, 1, 0, 0, 0)),
 )
 KIND_ORDER = ("build", "cleanup", "docs", "design", "other")
-
-
-def _in(day: date, since: date | None, until: date | None) -> bool:
-    return not ((since and day < since) or (until and day > until))
 
 
 def demo_result(
@@ -68,7 +64,7 @@ def demo_result(
             lines += 2
             if not matches_project(proj, project):
                 continue
-            if not _in(day, since, until):
+            if not in_bounds(ts, since, until):
                 continue
             # 하위 에이전트는 응답 6개쯤마다 새로 띄운 것으로 친다
             run = None if agent == MAIN_AGENT else f"{session}-{agent}-{n // 6}"

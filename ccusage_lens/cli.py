@@ -8,7 +8,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from .reader import TOKEN_FIELDS, ScanResult, default_root, group, scan, totals
+from .reader import TOKEN_FIELDS, ScanResult, default_root, fmt_bound, group, parse_bound, scan, totals
 
 GROUPS = ("project", "session", "day", "agent")
 SHORT = ("input", "output", "cache_write", "cache_read")
@@ -72,8 +72,8 @@ def to_table(result: ScanResult, by: str, rows: list[dict], top: int) -> str:
 
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--root", type=Path, default=None, help="folder with *.jsonl (default ~/.claude/projects)")
-    p.add_argument("--since", type=date.fromisoformat, help="first local day, YYYY-MM-DD")
-    p.add_argument("--until", type=date.fromisoformat, help="last local day, YYYY-MM-DD")
+    p.add_argument("--since", type=parse_bound, help="start: YYYY-MM-DD (whole day) or 'YYYY-MM-DD HH:MM' (local time)")
+    p.add_argument("--until", type=parse_bound, help="end: YYYY-MM-DD (whole day) or 'YYYY-MM-DD HH:MM' (through that minute)")
     p.add_argument("--project", help="only project folders whose name contains this")
     p.add_argument("--demo", action="store_true", help="use built-in fake records and commits (no files read)")
 
@@ -268,8 +268,8 @@ def version_main(argv: list[str]) -> int:
     sub = p.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add", help="버전 더하기(같은 이름이면 바꿈)")
     a.add_argument("name")
-    a.add_argument("--since", type=date.fromisoformat, help="첫날 YYYY-MM-DD")
-    a.add_argument("--until", type=date.fromisoformat, help="끝날 YYYY-MM-DD (비우면 오늘까지)")
+    a.add_argument("--since", type=parse_bound, help="시작: YYYY-MM-DD(그날 0시부터) 또는 'YYYY-MM-DD HH:MM'(로컬 시각)")
+    a.add_argument("--until", type=parse_bound, help="끝: YYYY-MM-DD(그날 끝까지) 또는 'YYYY-MM-DD HH:MM'(그 분까지), 비우면 지금까지")
     a.add_argument("--project", help="프로젝트 폴더 이름 일부")
     a.add_argument("--repo", type=Path, help="git 폴더(커밋 비교용)")
     a.add_argument("--note", default="", help="이 버전의 방법론 한 줄 설명")
@@ -282,8 +282,8 @@ def version_main(argv: list[str]) -> int:
     if args.cmd == "add":
         v = Version(
             name=args.name,
-            since=args.since.isoformat() if args.since else None,
-            until=args.until.isoformat() if args.until else None,
+            since=fmt_bound(args.since),
+            until=fmt_bound(args.until),
             project=args.project,
             repo=str(args.repo.resolve()) if args.repo else None,
             note=args.note,
@@ -312,7 +312,7 @@ def version_rows(args: argparse.Namespace) -> list[dict] | None:
         from .demo import demo_commits, demo_result
 
         return [
-            summarize(v, demo_result(v.since_date(), v.until_date(), v.project), demo_commits())
+            summarize(v, demo_result(v.since_bound(), v.until_bound(), v.project), demo_commits())
             for v in demo_versions()
         ]
     root = args.root or default_root()
@@ -321,13 +321,21 @@ def version_rows(args: argparse.Namespace) -> list[dict] | None:
         return None
     rows = []
     for v in load_versions():
-        result = scan(root, since=v.since_date(), until=v.until_date(), project=v.project)
+        result = scan(root, since=v.since_bound(), until=v.until_bound(), project=v.project)
         from .outcome import guess_repo
 
         repo = Path(v.repo) if v.repo else guess_repo(result)
         commits = load_commits(repo) if repo else None
         rows.append(summarize(v, result, commits))
     return rows
+
+
+def _days(r: dict) -> str:
+    """일수 칸: 시각 경계로 잘린 날이 있으면 시간/24로 센 값(예: 0.25), 아니면 기록 있는 날 수."""
+    n = r.get("counted_days")
+    if n is None or n == r["active_days"]:
+        return str(r["active_days"])
+    return f"{n:g}"
 
 
 def compare_table(rows: list[dict]) -> str:
@@ -347,7 +355,7 @@ def compare_table(rows: list[dict]) -> str:
     for r in rows:
         c = r["commits"] or {}
         body.append([
-            r["name"], str(r["active_days"]), _fmt(r["tokens"]), _fmt(r["tokens_per_day"]),
+            r["name"], _days(r), _fmt(r["tokens"]), _fmt(r["tokens_per_day"]),
             share(r["subagent_tokens"], r["tokens"]), str(c.get("commits", "-")),
             *(share(c.get(k, 0), c.get("commits", 0)) for k in names),
             _fmt(r.get("tokens_per_build_commit")),
@@ -404,8 +412,8 @@ def feedback_main(argv: list[str]) -> int:
     a.add_argument("--by", default="user", help="사용자(user) | claude")
     a.add_argument("--tag", action="append", default=[], help="꼬리표, 여러 번 줄 수 있음. 예: 읽기, 검토, 넘김")
     a.add_argument("--version", help="방법론 버전 이름")
-    a.add_argument("--since", type=date.fromisoformat)
-    a.add_argument("--until", type=date.fromisoformat)
+    a.add_argument("--since", type=parse_bound)
+    a.add_argument("--until", type=parse_bound)
     ls = sub.add_parser("list", help="피드백 보기")
     ls.add_argument("--version")
     ls.add_argument("--json", action="store_true")
@@ -421,8 +429,8 @@ def feedback_main(argv: list[str]) -> int:
             return 2
         f = fb.add(
             items, text=args.text, by=by, tags=args.tag, version=args.version,
-            since=args.since.isoformat() if args.since else None,
-            until=args.until.isoformat() if args.until else None,
+            since=fmt_bound(args.since),
+            until=fmt_bound(args.until),
         )
         fb.save_feedback(items)
         print(f"saved {f.id}")
@@ -477,8 +485,8 @@ def analyze_main(argv: list[str]) -> int:
         targets = all_versions
     else:
         targets = [Version(
-            name="(기간)", since=args.since.isoformat() if args.since else None,
-            until=args.until.isoformat() if args.until else None, project=args.project,
+            name="(기간)", since=fmt_bound(args.since),
+            until=fmt_bound(args.until), project=args.project,
             repo=str(args.repo) if args.repo else None,
         )]
 
@@ -487,18 +495,18 @@ def analyze_main(argv: list[str]) -> int:
         if args.demo:
             from .demo import demo_commits, demo_result
 
-            result, commits = demo_result(v.since_date(), v.until_date(), v.project), demo_commits()
+            result, commits = demo_result(v.since_bound(), v.until_bound(), v.project), demo_commits()
         else:
             root = args.root or default_root()
             if not root.is_dir():
                 print(f"not a folder: {root} (try --demo)", file=sys.stderr)
                 return 2
-            result = scan(root, since=v.since_date(), until=v.until_date(), project=v.project)
+            result = scan(root, since=v.since_bound(), until=v.until_bound(), project=v.project)
             from .outcome import guess_repo
 
             repo = Path(v.repo) if v.repo else guess_repo(result)
             commits = load_commits(repo) if repo else None
-        m = metrics(result, commits, v.since_date(), v.until_date())
+        m = metrics(result, commits, v.since_bound(), v.until_bound())
         out.append({"version": None if v.name == "(기간)" else v.name, "since": v.since, "until": v.until,
                     "metrics": m, "findings": run_rules(m)})
 
@@ -563,7 +571,7 @@ def retro_main(argv: list[str]) -> int:
         from .demo import demo_commits, demo_result
 
         def result_of(x):
-            return demo_result(x.since_date(), x.until_date(), x.project)
+            return demo_result(x.since_bound(), x.until_bound(), x.project)
 
         def commits_of(res, x):
             return demo_commits()
@@ -577,7 +585,7 @@ def retro_main(argv: list[str]) -> int:
         from .outcome import guess_repo
 
         def result_of(x):
-            return scan(root, since=x.since_date(), until=x.until_date(), project=x.project)
+            return scan(root, since=x.since_bound(), until=x.until_bound(), project=x.project)
 
         def commits_of(res, x):
             repo = Path(x.repo) if x.repo else guess_repo(res)

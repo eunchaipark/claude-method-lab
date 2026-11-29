@@ -13,7 +13,7 @@ from .kinds import BUILD, OTHER, load_kinds
 from .analyze import METRICS
 from .feedback import BY
 from .outcome import join, kind_keys
-from .reader import MAIN_AGENT, ScanResult, group, totals
+from .reader import MAIN_AGENT, ScanResult, fmt_bound, group, totals
 
 # 쌓는 순서 = 범례 순서. 가장 큰 캐시 읽기를 바닥(왼쪽)에 둔다.
 SERIES = (
@@ -373,7 +373,9 @@ def _fb_item(who: str, tags: list[str], text: str, ev: dict | None, when: str = 
 def _overlaps(f, since: str | None, until: str | None) -> bool:
     if not (f.since or f.until):
         return False
-    return not ((until and f.since and f.since > until) or (since and f.until and f.until < since))
+    # 날짜 앞 10자로 견준다(버전 경계에 시각이 붙어도 그날 적은 피드백은 겹친 것으로)
+    since, until = since and since[:10], until and until[:10]
+    return not ((until and f.since and f.since[:10] > until) or (since and f.until and f.until[:10] < since))
 
 
 def _feedback(versions: list[dict] | None, feedback: list, period_findings: list[dict], period: str) -> str:
@@ -433,7 +435,7 @@ def render(
     sub = sum(r["total"] for r in agents if r["key"] != MAIN_AGENT)
     first_day = days[0]["key"] if days else "-"
     last_day = days[-1]["key"] if days else "-"
-    period = f"{since or first_day} – {until or last_day}"
+    period = f"{fmt_bound(since) or first_day} – {fmt_bound(until) or last_day}"
     scope = f"프로젝트 이름에 “{escape(project)}” 포함" if project else "모든 프로젝트"
     s = result.stats
     gen = (generated or datetime.now().astimezone()).strftime("%Y-%m-%d %H:%M")

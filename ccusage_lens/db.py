@@ -16,11 +16,11 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from collections import Counter
-from datetime import date, datetime, tzinfo
+from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
 
 from .kinds import lens_home
-from .reader import UNKNOWN_AGENT, Record, ScanResult, Stats, scan, project_terms
+from .reader import UNKNOWN_AGENT, Bound, Record, ScanResult, Stats, bound_end, bound_start, in_bounds, project_terms, scan
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS usage (
@@ -120,22 +120,25 @@ def ingest(root: Path, path: Path | None = None, project: str | None = None, tz:
 
 def load_result(
     path: Path | None = None,
-    since: date | None = None,
-    until: date | None = None,
+    since: Bound | None = None,
+    until: Bound | None = None,
     project: str | None = None,
 ) -> ScanResult:
-    """DB에서 reader.scan과 같은 꼴(ScanResult)로 읽는다. 엔진 함수들을 그대로 쓰려고."""
+    """DB에서 reader.scan과 같은 꼴(ScanResult)로 읽는다. 엔진 함수들을 그대로 쓰려고.
+
+    기간은 먼저 날짜 칸으로 크게 거르고(빠르게), 응답 하나하나의 시각(ts)으로 다시 거른다(시각 경계).
+    """
     con = connect(path)
     sql = "SELECT project, session, day, ts, agent, run, input, output, cache_write, cache_read, message_id FROM usage"
     where, args = [], []
     if since or until:
-        where.append("day != 'unknown'")
-    if since:
+        where.append("day != 'unknown' AND ts IS NOT NULL")
+    if since:  # 앞뒤 하루 여유: day 칸은 ingest한 시간대 날짜라 경계 근처는 ts로 판정
         where += ["day >= ?"]
-        args.append(since.isoformat())
+        args.append((bound_start(since).date() - timedelta(days=1)).isoformat())
     if until:
         where += ["day <= ?"]
-        args.append(until.isoformat())
+        args.append((bound_end(until).date() + timedelta(days=1)).isoformat())
     terms = project_terms(project)
     if terms:
         where.append("(" + " OR ".join("instr(lower(project), ?) > 0" for _ in terms) + ")")
@@ -144,9 +147,12 @@ def load_result(
         sql += " WHERE " + " AND ".join(where)
     result = ScanResult()
     for proj, session, day, ts, agent, run, i, o, cw, cr, mid in con.execute(sql + " ORDER BY ts", args):
+        when = datetime.fromisoformat(ts) if ts else None
+        if not in_bounds(when, since, until):
+            continue
         result.records.append(
             Record(project=proj, session=session, day=day, agent=agent, tokens=(i, o, cw, cr),
-                   ts=datetime.fromisoformat(ts) if ts else None, run=run, mid=mid)
+                   ts=when, run=run, mid=mid)
         )
     projects = {r.project for r in result.records}
     for proj, cwd, n in con.execute("SELECT project, cwd, n FROM cwds"):

@@ -8,29 +8,28 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from datetime import date
 from pathlib import Path
 
 from .gitlog import Commit
 from .kinds import lens_home
 from .outcome import join, kind_keys
-from .reader import MAIN_AGENT, ScanResult, group, totals
+from .reader import MAIN_AGENT, Bound, ScanResult, counted_days, group, parse_bound, totals
 
 
 @dataclass
 class Version:
     name: str
-    since: str | None = None  # YYYY-MM-DD, 이 PC 시간대
-    until: str | None = None
+    since: str | None = None  # 'YYYY-MM-DD'(그날 0시부터) 또는 'YYYY-MM-DD HH:MM'(그 분부터), 이 PC 시간대
+    until: str | None = None  # 'YYYY-MM-DD'(그날 끝까지) 또는 'YYYY-MM-DD HH:MM'(그 분 끝까지)
     project: str | None = None
     repo: str | None = None
     note: str = ""
 
-    def since_date(self) -> date | None:
-        return date.fromisoformat(self.since) if self.since else None
+    def since_bound(self) -> Bound | None:
+        return parse_bound(self.since) if self.since else None
 
-    def until_date(self) -> date | None:
-        return date.fromisoformat(self.until) if self.until else None
+    def until_bound(self) -> Bound | None:
+        return parse_bound(self.until) if self.until else None
 
 
 def store_path() -> Path:
@@ -63,6 +62,8 @@ def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> d
     """버전 하나의 숫자: 토큰, 하루 평균, 에이전트별 몫, 커밋 종류, 만들기 커밋 1개당 토큰."""
     agents = group(result.records, "agent")
     days = [d for d in group(result.records, "day") if d["key"] != "unknown"]
+    # 하루 토큰의 일수: 시각 경계로 잘린 날은 시간/24로 센다(같은 날을 두 버전이 나눠 가지면 합이 1일)
+    n_days = round(counted_days(result.records, v.since_bound(), v.until_bound()), 2)
     t = totals(agents)
     grand = t["total"]
     row = {
@@ -70,21 +71,22 @@ def summarize(v: Version, result: ScanResult, commits: list[Commit] | None) -> d
         "first_day": days[0]["key"] if days else None,
         "last_day": days[-1]["key"] if days else None,
         "active_days": len(days),
+        "counted_days": n_days,
         "responses": t["messages"],
         "tokens": grand,
-        "tokens_per_day": round(grand / len(days)) if days else None,
+        "tokens_per_day": round(grand / n_days) if n_days else None,
         "cache_read": t["cache_read_input_tokens"],
         "subagent_tokens": sum(r["total"] for r in agents if r["key"] != MAIN_AGENT),
         "agents": {r["key"]: r["total"] for r in agents},
         "commits": None,
     }
     if commits is not None:
-        _, c = join(result.records, commits, "day", v.since_date(), v.until_date())
+        _, c = join(result.records, commits, "day", v.since_bound(), v.until_bound())
         row["commits"] = {k: c[k] for k in ("commits", *kind_keys(c), "lines_added", "lines_deleted")}
         row["tokens_per_build_commit"] = c["tokens_per_build_commit"]
     from .analyze import metrics, run_rules
 
-    m = metrics(result, commits, v.since_date(), v.until_date())
+    m = metrics(result, commits, v.since_bound(), v.until_bound())
     row["metrics"] = {k: m[k] for k in ("start_cost_per_run", "cleanup_to_build", "subagent_runs")}
     row["findings"] = run_rules(m)
     return row

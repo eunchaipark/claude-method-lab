@@ -22,11 +22,11 @@ import re
 import shutil
 import subprocess
 from dataclasses import asdict, dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .kinds import lens_home
-from .reader import MAIN_AGENT
+from .reader import MAIN_AGENT, in_bounds, parse_bound
 
 # 회고가 쓰는 지표 (node.*·*.ratio는 따로 만든다)
 METRICS = {
@@ -423,7 +423,7 @@ def build(v, prev, row: dict, bd: dict, prev_row: dict | None, prev_bd: dict | N
     fb_rows = [asdict(f) for f in feedback_for(v, feedback)]
     out = {
         "version": _vinfo(v), "previous": _vinfo(prev),
-        "active_days": row.get("active_days"), "commits": commits,
+        "active_days": row.get("active_days"), "counted_days": row.get("counted_days"), "commits": commits,
         "numbers": numbers, "nodes": node_rows, "hot": hot, "hot_share": bd["hot_share"],
         "criteria": criteria, "candidates": candidates, "matched": len(hits),
         "feedback": fb_rows,
@@ -435,6 +435,11 @@ def build(v, prev, row: dict, bd: dict, prev_row: dict | None, prev_bd: dict | N
     return out
 
 
+def _counted(r: dict) -> str:
+    n, a = r.get("counted_days"), r.get("active_days")
+    return f" (시각 경계로 잘린 날은 시간/24로 세어 {n:g}일)" if n is not None and n != a else ""
+
+
 def feedback_for(v, items: list) -> list:
     """그 버전 이름이 붙은 피드백, 버전이 없으면 적은 날이 그 버전 기간에 드는 것."""
     out = []
@@ -443,8 +448,15 @@ def feedback_for(v, items: list) -> list:
             if f.version == v.name:
                 out.append(f)
             continue
-        day = (f.created or "")[:10]
-        if day and (not v.since or day >= v.since) and (not v.until or day <= v.until):
+        try:  # 적은 시각(YYYY-MM-DD HH:MM)을 버전 경계(날짜 또는 시각)에 댄다
+            when = parse_bound(f.created) if f.created else None
+        except ValueError:
+            continue
+        if when is None:
+            continue
+        if not isinstance(when, datetime):
+            when = datetime.combine(when, datetime.min.time()).astimezone()
+        if in_bounds(when, v.since_bound(), v.until_bound()):
             out.append(f)
     return out
 
@@ -533,7 +545,7 @@ def markdown(r: dict, polished: str | None = None) -> str:
         "## 무엇이었나",
         f"- 규칙: {v['note'] or '(설명 없음 — version add --note)'}",
         f"- 앞 버전: {p['name']} ({_span(p)})" if p else "- 앞 버전: 없음(첫 버전)",
-        f"- 기록이 있는 날 {r['active_days'] or 0}일",
+        f"- 기록이 있는 날 {r['active_days'] or 0}일" + _counted(r),
         "",
         "## 구조 그림",
         "",
@@ -668,8 +680,8 @@ def adopt_plan(r: dict, n: int, versions: list, next_md: str | None, today: date
         raise ValueError(f"{key} is already recorded ({taken}). adopt from the latest version: "
                          f"ccusage-lens retro {key} --adopt N")
     since = today.isoformat()
-    if cur["since"] and since <= cur["since"]:  # 같은 날 시작한 버전이면 다음 날부터
-        since = (date.fromisoformat(cur["since"]) + timedelta(days=1)).isoformat()
+    if cur["since"] and since <= cur["since"][:10]:  # 같은 날 시작한 버전이면 다음 날부터
+        since = (date.fromisoformat(cur["since"][:10]) + timedelta(days=1)).isoformat()
     close = None
     if not cur["until"] or cur["until"] >= since:
         close = (date.fromisoformat(since) - timedelta(days=1)).isoformat()

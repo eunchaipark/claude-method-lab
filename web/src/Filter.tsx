@@ -6,7 +6,8 @@ import { projectName } from "./words";
 
 export function readFilter(): Filter {
   const q = new URLSearchParams(window.location.search);
-  const day = (k: string) => (/^\d{4}-\d{2}-\d{2}$/.test(q.get(k) ?? "") ? q.get(k)! : "");
+  // 날짜(YYYY-MM-DD) 또는 버전 경계의 시각(YYYY-MM-DD HH:MM)
+  const day = (k: string) => (/^\d{4}-\d{2}-\d{2}([ T]\d{2}:\d{2})?$/.test(q.get(k) ?? "") ? q.get(k)!.replace("T", " ") : "");
   return { since: day("since"), until: day("until"), project: (q.get("project") ?? "").trim() };
 }
 
@@ -99,11 +100,11 @@ export function FilterBar({ filter, onChange, versions, projects, busy }: Props)
         <form className="frow" onSubmit={submit}>
           <label>
             시작일
-            <input type="date" value={draft.since} max={draft.until || undefined} onChange={(e) => setDraft({ ...draft, since: e.target.value })} />
+            <input type="date" value={draft.since.slice(0, 10)} max={draft.until.slice(0, 10) || undefined} onChange={(e) => setDraft({ ...draft, since: e.target.value })} />
           </label>
           <label>
             끝일
-            <input type="date" value={draft.until} min={draft.since || undefined} onChange={(e) => setDraft({ ...draft, until: e.target.value })} />
+            <input type="date" value={draft.until.slice(0, 10)} min={draft.since.slice(0, 10) || undefined} onChange={(e) => setDraft({ ...draft, until: e.target.value })} />
           </label>
           <label className="grow">
             프로젝트 (쉼표로 여럿, 이름 일부만 써도 됨)

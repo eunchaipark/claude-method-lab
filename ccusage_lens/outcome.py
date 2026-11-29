@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .gitlog import Commit
 from .kinds import BUILD, load_kinds, names_for
-from .reader import Record, ScanResult
+from .reader import Bound, Record, ScanResult, in_bounds
 
 # 커밋 바로 앞 이만큼 안에 응답이 있던 세션이 그 커밋을 만들었다고 본다(어림).
 SESSION_GAP = timedelta(minutes=60)
@@ -28,9 +28,9 @@ def guess_repo(result: ScanResult) -> Path | None:
     return None
 
 
-def in_range(c: Commit, since: date | None, until: date | None) -> bool:
-    d = c.when.date()
-    return not ((since and d < since) or (until and d > until))
+def in_range(c: Commit, since: Bound | None, until: Bound | None) -> bool:
+    """커밋 시각이 기간 안인가 — 응답과 같은 경계(reader.in_bounds)를 쓴다."""
+    return in_bounds(c.when, since, until)
 
 
 def session_of(commits: list[Commit], records: list[Record]) -> list[str]:
@@ -71,8 +71,8 @@ def join(
     records: list[Record],
     commits: list[Commit],
     by: str,
-    since: date | None = None,
-    until: date | None = None,
+    since: Bound | None = None,
+    until: Bound | None = None,
 ) -> tuple[list[dict], dict]:
     commits = [c for c in commits if in_range(c, since, until)]
     names = names_for(load_kinds(), [c.kind for c in commits])

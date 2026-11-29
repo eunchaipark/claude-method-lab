@@ -50,6 +50,7 @@ export type VersionRow = {
   first_day: string | null;
   last_day: string | null;
   active_days: number;
+  counted_days?: number; // 시각 경계로 잘린 날은 시간/24로 센 일수(하루 토큰의 분모)
   tokens: number;
   tokens_per_day: number | null;
   subagent_tokens: number;

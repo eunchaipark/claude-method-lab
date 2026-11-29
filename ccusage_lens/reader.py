@@ -11,7 +11,7 @@ import json
 import os
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 TOKEN_FIELDS = (
@@ -25,6 +25,76 @@ MAIN_AGENT = "main"
 UNKNOWN_AGENT = "subagent(unknown)"
 # Task/Agent 호출에 subagent_type이 없으면 Claude Code는 general-purpose로 띄운다.
 DEFAULT_SUBAGENT = "general-purpose"
+
+
+# 기간 경계: date면 그날 전체(예전 그대로), datetime이면 그 분부터·그 분까지(이 PC 시간대, Docker는 TZ).
+Bound = date | datetime
+
+
+def parse_bound(s: str) -> Bound:
+    """'YYYY-MM-DD' -> date, 'YYYY-MM-DD HH:MM'·'YYYY-MM-DDTHH:MM' -> 로컬 시각(datetime)."""
+    s = str(s).strip()
+    if len(s) == 10:
+        return date.fromisoformat(s)
+    dt = datetime.fromisoformat(s.replace(" ", "T", 1))
+    if dt.tzinfo is None:  # 시간대 없이 적은 시각은 이 PC 시간대로
+        dt = dt.astimezone()
+    return dt.replace(second=0, microsecond=0)
+
+
+def fmt_bound(b: Bound | None) -> str | None:
+    """versions.json·출력에 적는 꼴: 날짜만이면 'YYYY-MM-DD', 시각이면 'YYYY-MM-DD HH:MM'(로컬)."""
+    if b is None:
+        return None
+    if isinstance(b, datetime):
+        return b.astimezone().strftime("%Y-%m-%d %H:%M")
+    return b.isoformat()
+
+
+def bound_start(b: Bound | None) -> datetime | None:
+    """경계 시작(이 시각 포함)."""
+    if b is None or isinstance(b, datetime):
+        return b
+    return datetime.combine(b, time()).astimezone()
+
+
+def bound_end(b: Bound | None) -> datetime | None:
+    """경계 끝(이 시각 빼고): 날짜면 다음 날 0시, 시각이면 그 분의 끝(17:59 -> 18:00)."""
+    if b is None:
+        return None
+    if isinstance(b, datetime):
+        return b + timedelta(minutes=1)
+    return datetime.combine(b + timedelta(days=1), time()).astimezone()
+
+
+def in_bounds(ts: datetime | None, since: Bound | None, until: Bound | None) -> bool:
+    """응답(또는 커밋) 시각 하나가 기간 안인가. 경계가 있는데 시각이 없으면 뺀다."""
+    if since is None and until is None:
+        return True
+    if ts is None:
+        return False
+    lo, hi = bound_start(since), bound_end(until)
+    return (lo is None or ts >= lo) and (hi is None or ts < hi)
+
+
+def day_share(day: str, since: Bound | None, until: Bound | None) -> float:
+    """그날 24시간 가운데 기간 안에 든 몫. 날짜 경계면 늘 1, 시각 경계로 잘린 날은 시간/24."""
+    if day == "unknown":
+        return 0.0
+    d = date.fromisoformat(day)
+    lo, hi = bound_start(d), bound_end(d)
+    full = (hi - lo).total_seconds()
+    s, e = bound_start(since), bound_end(until)
+    if s and s > lo:
+        lo = s
+    if e and e < hi:
+        hi = e
+    return max(0.0, (hi - lo).total_seconds() / full)
+
+
+def counted_days(records: list["Record"], since: Bound | None, until: Bound | None) -> float:
+    """하루 토큰의 '일수': 기록이 있는 날마다 day_share를 더한다(날짜만 쓴 기간이면 기록 있는 날 수)."""
+    return sum(day_share(d, since, until) for d in {r.day for r in records} if d != "unknown")
 
 
 @dataclass
@@ -127,8 +197,8 @@ def find_files(root: Path, project: str | None = None) -> list[Path]:
 
 def scan(
     root: Path,
-    since: date | None = None,
-    until: date | None = None,
+    since: Bound | None = None,
+    until: Bound | None = None,
     project: str | None = None,
 ) -> ScanResult:
     result = ScanResult()
@@ -195,12 +265,8 @@ def scan(
                     _collect_agent_result(obj, msg, agent_tool)
 
     for p in pending:
-        if since or until:
-            if p.day == "unknown":
-                continue
-            d = date.fromisoformat(p.day)
-            if (since and d < since) or (until and d > until):
-                continue
+        if not in_bounds(p.ts, since, until):
+            continue
         result.records.append(
             Record(
                 project=p.project,
