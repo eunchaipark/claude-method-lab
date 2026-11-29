@@ -31,3 +31,10 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci && npm run build
         working-directory: web
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ccusage-lens .
+      - run: docker run --rm ccusage-lens ccusage-lens --demo --by agent

@@ -1,0 +1,8 @@
+# docker compose up --build  →  http://127.0.0.1:8765 (이 PC에서만)
+services:
+  lens:
+    build: .
+    ports: ["127.0.0.1:8765:8765"]
+    volumes:
+      - ${HOME:-${USERPROFILE}}/.claude/projects:/claude-projects:ro
+      - ${HOME:-${USERPROFILE}}/.ccusage-lens:/data
