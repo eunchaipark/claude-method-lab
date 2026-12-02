@@ -126,6 +126,18 @@ def claude_cmd() -> list[str]:
     return _cmd_from_env("CCUSAGE_LENS_CLAUDE", [shutil.which("claude") or "claude"])
 
 
+# 데스크톱 앱·다른 세션 안에서 돌려도 자식 claude가 그 세션 설정(effort·부모 세션 연결·알림 폴더 등)을
+# 물려받지 않게 지운다 — 어느 창에서 돌리든 같은 맨 환경에서 시작해야 버전끼리 견줄 수 있다.
+# 로그인 값(CLAUDE_CODE_OAUTH_TOKEN·ANTHROPIC_API_KEY)과 CLAUDE_CONFIG_DIR은 남긴다.
+_KEEP_ENV = {"CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CONFIG_DIR"}
+_HOST_ENV = re.compile(r"^(CLAUDECODE|CLAUDE_CODE_.*|CLAUDE_AGENT_SDK_.*|CLAUDE_PID|CLAUDE_EFFORT|CLAUDE_PREVIEW_.*"
+                       r"|ANTHROPIC_BASE_URL|USE_LOCAL_OAUTH|USE_STAGING_OAUTH)$")
+
+
+def child_env() -> dict[str, str]:
+    return {k: v for k, v in os.environ.items() if k in _KEEP_ENV or not _HOST_ENV.match(k)}
+
+
 def pytest_cmd() -> list[str]:
     return _cmd_from_env("CCUSAGE_LENS_BENCH_PYTEST", [shutil.which("uv") or "uv", "run", "--extra", "web", "pytest"])
 
@@ -280,13 +292,18 @@ def run_once(repo: Path, version: str, task: str, n: int, where: Path, model: st
     timed_out = False
     try:
         proc = subprocess.run(cmd, cwd=dest, input=brief.encode("utf-8"), capture_output=True,
-                              timeout=cap * 60, check=False)
+                              timeout=cap * 60, check=False, env=child_env())
         stdout, code = proc.stdout.decode("utf-8", errors="replace"), proc.returncode
     except subprocess.TimeoutExpired as e:
         timed_out, code = True, None
         stdout = (e.stdout or b"").decode("utf-8", errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
     end = datetime.now().astimezone()
     out = _parse_claude_json(stdout)
+    if not timed_out and out.get("is_error") and not _usage_total(out.get("usage")):
+        # 모델을 한 번도 부르지 못함(로그인 안 됨 등) — 과제 실패가 아니라 길이 막힌 것이라 적지 않는다
+        _rmtree(dest)
+        why = str(out.get("result") or "error")[:200]
+        raise BenchError(f"claude did not run ({why}) - nothing recorded; check `claude auth status`")
     if code not in (0, None) or (not timed_out and not out):
         # claude가 못 떴거나 JSON이 없으면 그 돌림은 숫자가 비어 있다 — 적기는 하되 알린다
         print(f"warning: {name}: claude exit code {code}, result JSON {'ok' if out else 'missing'}",

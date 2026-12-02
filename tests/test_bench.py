@@ -23,6 +23,11 @@ if "--version" in sys.argv:
 brief = sys.stdin.buffer.read().decode("utf-8")
 Path("seen-args.json").write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
 mode = os.environ.get("FAKE_MODE", "answer")
+if mode == "nologin":
+    print(json.dumps({"type": "result", "is_error": True, "num_turns": 1, "result": "Not logged in",
+        "usage": {"input_tokens": 0, "output_tokens": 0}, "modelUsage": {}}))
+    sys.exit(1)
+Path("seen-env.json").write_text(json.dumps(sorted(os.environ)), encoding="utf-8")
 if mode == "sleep":
     time.sleep(30)
 if mode == "answer":
@@ -193,3 +198,22 @@ def test_summary_geomean_third_run_and_median():
     assert abs(v4["vs"]["tokens"] - 0.75 ** (1 / 3)) < 1e-9
     assert v4["accepted"] == 6 and v4["vs"]["accepted"] == 3
     assert "같음" in bench._word(1.1) and "줄어듦" in bench._word(0.5)
+
+
+def test_not_logged_in_records_nothing(setup, monkeypatch, capsys):
+    src, where = setup
+    monkeypatch.setenv("FAKE_MODE", "nologin")
+    assert main(["bench", "run", "--version", "v4", "--task", "b1", "--repo", str(src), "--dir", str(where)]) == 2
+    assert "Not logged in" in capsys.readouterr().err
+    assert bench.load_runs() == [] and not (where / "v4-b1-1").exists()  # 다음 돌림도 1번부터
+
+
+def test_child_does_not_inherit_host_session_env(setup, monkeypatch):
+    src, where = setup
+    monkeypatch.setenv("CLAUDE_EFFORT", "xhigh")
+    monkeypatch.setenv("CLAUDE_CODE_CHILD_SESSION", "1")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "test-token")
+    assert main(["bench", "run", "--version", "v4", "--task", "b1", "--repo", str(src), "--dir", str(where)]) == 0
+    seen = json.loads((where / "v4-b1-1" / "seen-env.json").read_text(encoding="utf-8"))
+    assert "CLAUDE_EFFORT" not in seen and "CLAUDE_CODE_CHILD_SESSION" not in seen
+    assert "CLAUDE_CODE_OAUTH_TOKEN" in seen and "CLAUDE_CONFIG_DIR" in seen
